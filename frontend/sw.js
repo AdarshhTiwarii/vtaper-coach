@@ -1,4 +1,4 @@
-const CACHE_NAME = "vtaper-v3-shell-6";
+const CACHE_NAME = "vtaper-v3-shell-7";
 const SHELL_ASSETS = [
   "./",
   "index.html",
@@ -52,7 +52,7 @@ const SHELL_ASSETS = [
 self.addEventListener("install", e => {
   e.waitUntil(
     caches.open(CACHE_NAME)
-      .then(c => c.addAll(SHELL_ASSETS))
+      .then(c => c.addAll(SHELL_ASSETS.map(u => new Request(u, { cache: "reload" }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -70,16 +70,33 @@ self.addEventListener("fetch", e => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
-  e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then(cached => {
-      const net = fetch(req).then(res => {
+
+  const isAppCode = req.mode === "navigate"
+    || /\.(html|css|js|json)$/i.test(url.pathname)
+    || url.pathname.endsWith("/");
+
+  if (isAppCode) {
+    // Network-first so new Netlify deploys appear immediately; fall back to cache offline.
+    e.respondWith(
+      fetch(req).then(res => {
         if (res && res.status === 200) {
           const copy = res.clone();
           caches.open(CACHE_NAME).then(c => c.put(req, copy));
         }
         return res;
-      }).catch(() => cached);
-      return cached || net;
-    })
+      }).catch(() => caches.match(req, { ignoreSearch: true }).then(m => m || caches.match("index.html")))
+    );
+    return;
+  }
+
+  // Cache-first for static media/icons (fast + offline).
+  e.respondWith(
+    caches.match(req, { ignoreSearch: true }).then(cached => cached || fetch(req).then(res => {
+      if (res && res.status === 200) {
+        const copy = res.clone();
+        caches.open(CACHE_NAME).then(c => c.put(req, copy));
+      }
+      return res;
+    }))
   );
 });

@@ -1354,7 +1354,9 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#modal
     const saved = await loadDB();
     if (saved) S = { ...S, ...saved };
   } catch (_) {}
-  navigator.serviceWorker?.register("sw.js").catch(() => {});
+  navigator.serviceWorker?.register("sw.js", { updateViaCache: "none" })
+    .then(reg => reg.update().catch(() => {}))
+    .catch(() => {});
   navigator.storage?.persist?.().catch(() => {});
   draw();
   setInterval(checkReminders, 60000);
