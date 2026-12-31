@@ -17,10 +17,10 @@ class GeminiClientServiceTest {
 
     @Test
     void reportsUnconfiguredWhenApiKeyBlank() {
-        GeminiProperties props = new GeminiProperties("", "gemini-2.5-flash", "https://generativelanguage.googleapis.com/v1beta");
+        GeminiProperties props = new GeminiProperties("", "gemini-4-hydrogen", "https://generativelanguage.googleapis.com/v1beta");
         GeminiClientService service = new GeminiClientService(RestClient.builder().build(), props, new ObjectMapper());
         assertThat(service.isConfigured()).isFalse();
-        assertThat(service.getModel()).isEqualTo("gemini-2.5-flash");
+        assertThat(service.getModel()).isEqualTo("gemini-4-hydrogen");
     }
 
     @Test

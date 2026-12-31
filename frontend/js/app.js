@@ -665,7 +665,7 @@ function renderMeTab() {
         </div>
         <div class="eat-list" style="margin:8px 0">${VT_COACH_STYLES.map(c => `<button class="theme-card ${P.coachStyle === c.id ? "active" : ""}" data-action="set-coach-style" data-val="${c.id}"><span style="font-size:19px">${c.icon}</span><div><strong>${esc(c.name)}</strong><small>${esc(c.sub)}</small></div></button>`).join("")}</div>
         <div class="two-col">
-          <div class="field" style="margin:0"><label class="field-label">Gemini Model</label><select id="cfgModel"><option value="gemini-2.5-flash" ${(cfg.model || "gemini-2.5-flash") === "gemini-2.5-flash" ? "selected" : ""}>gemini-2.5-flash (Best)</option><option value="gemini-2.5-flash-lite" ${cfg.model === "gemini-2.5-flash-lite" ? "selected" : ""}>gemini-2.5-flash-lite (Fast)</option></select></div>
+          <div class="field" style="margin:0"><label class="field-label">Gemini Model</label><select id="cfgModel"><option value="gemini-4-hydrogen" ${VT_AI.getModel(S) === "gemini-4-hydrogen" ? "selected" : ""}>gemini-4-hydrogen (Best · Free)</option><option value="gemini-3.5-flash-lite" ${VT_AI.getModel(S) === "gemini-3.5-flash-lite" ? "selected" : ""}>gemini-3.5-flash-lite (Fast · Free)</option></select></div>
           <div class="field" style="margin:0"><label class="field-label">Spring Boot URL (optional)</label><input id="cfgBackend" type="url" placeholder="https://api.example.com" value="${esc(cfg.backendUrl || "")}"></div>
         </div>
         <div class="field"><label class="field-label">Free Google AI Studio Key (browser-only) · <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get free key ↗</a></label><input id="cfgGemini" type="password" placeholder="AIza… (never uploaded to GitHub or any server)" value="${esc(cfg.geminiKey || "")}"><span class="field-hint">Stored only in this browser's IndexedDB. Leave blank if using your Spring Boot backend.</span></div>
@@ -1169,11 +1169,11 @@ document.addEventListener("click", async e => {
 
   // Settings / Sync / Backup
   if (act === "save-ai-cfg") {
-    S.aiConfig = { model: $("#cfgModel")?.value || "gemini-2.5-flash", backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() };
+    S.aiConfig = { model: $("#cfgModel")?.value || "gemini-4-hydrogen", backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() };
     saveDB(); draw(); toast("AI config saved locally!"); return;
   }
   if (act === "test-ai") {
-    S.aiConfig = { model: $("#cfgModel")?.value || "gemini-2.5-flash", backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() };
+    S.aiConfig = { model: $("#cfgModel")?.value || "gemini-4-hydrogen", backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() };
     saveDB();
     const st = $("#aiTestStatus");
     if (st) st.innerHTML = `<div class="banner banner-info" style="margin:0">Testing connection…</div>`;

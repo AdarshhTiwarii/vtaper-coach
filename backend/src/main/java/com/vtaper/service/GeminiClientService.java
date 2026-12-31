@@ -36,7 +36,7 @@ public class GeminiClientService {
     }
 
     public String getModel() {
-        return (props.model() == null || props.model().isBlank()) ? "gemini-2.5-flash" : props.model().trim();
+        return (props.model() == null || props.model().isBlank()) ? "gemini-4-hydrogen" : props.model().trim();
     }
 
     public CoachChatResponse chat(CoachChatRequest req) {

@@ -5,10 +5,12 @@
  */
 
 const VT_AI = {
-  DEFAULT_MODEL: "gemini-2.5-flash",
+  DEFAULT_MODEL: "gemini-4-hydrogen",
 
   getModel(state) {
-    return (state.aiConfig?.model || this.DEFAULT_MODEL).trim() || this.DEFAULT_MODEL;
+    const raw = (state.aiConfig?.model || this.DEFAULT_MODEL).trim() || this.DEFAULT_MODEL;
+    if (raw === "gemini-2.5-flash" || raw === "gemini-2.5-flash-lite") return this.DEFAULT_MODEL;
+    return raw;
   },
 
   getMode(state) {
@@ -29,8 +31,8 @@ When the user asks you to "grill me" to personalize their plan: ask ONE tight gr
   },
 
   friendlyError(status, detail) {
-    if (status === 400 || status === 403) return "Invalid or restricted Gemini API key. Double-check your key from aistudio.google.com/apikey.";
-    if (status === 404) return "Selected Gemini model wasn't found. Try gemini-2.5-flash.";
+    if (status === 400 || status === 401 || status === 403) return "Invalid, revoked, or restricted Gemini API key. Generate a fresh key at aistudio.google.com/apikey.";
+    if (status === 404) return "Selected Gemini model wasn't found. Try gemini-4-hydrogen or gemini-3.5-flash-lite.";
     if (status === 429) return "Free-tier rate limit hit (429). Wait ~30 seconds and try again.";
     return detail || `Request failed (${status}).`;
   },
