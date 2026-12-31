@@ -481,10 +481,10 @@ function renderWorkoutTab() {
     </div>
 
     <div class="desk-col desk-sticky">
-      <section class="card">
-        <div class="card-head"><h2>Exercise Visual Library</h2><span class="mute">Real 2-pose form demos</span></div>
+      <section class="card" style="margin-bottom:0">
+        <div class="card-head"><h2>Exercise Visual Library</h2><span class="mute">${VT_EXERCISES.length + (S.customExercises || []).length} form demos</span></div>
         <div class="ex-lib-grid">
-          ${[...VT_EXERCISES.slice(0, 8), ...(S.customExercises || [])].map(ex => `<button class="ex-lib-card" data-action="open-guide" data-ex="${ex.id}">
+          ${[...VT_EXERCISES, ...(S.customExercises || [])].map(ex => `<button class="ex-lib-card" data-action="open-guide" data-ex="${ex.id}">
             ${(ex.demoFrames?.[0] || ex.img) ? `<img src="${ex.demoFrames?.[0] || ex.img}" alt="${esc(ex.name)}" class="ex-lib-img" loading="lazy">` : `<div class="ex-lib-placeholder">${esc(ex.name[0])}</div>`}
             <div class="ex-lib-body"><strong>${ex.vtaper ? "★ " : ""}${esc(ex.name)}</strong><small>${esc(ex.muscle)}</small></div>
           </button>`).join("")}
@@ -498,35 +498,44 @@ function renderFoodTab() {
   const tot = dayPlanTot(), T = S.plan.targets, diet = S.profile?.diet || "Vegetarian";
   const dg = VT_DIET_GUIDE[diet] || VT_DIET_GUIDE.Vegetarian;
   return `<div class="view-enter desk-grid">
-    <div class="desk-col">
+    <div class="desk-span-2">
       <section class="card">
         <div class="card-head">
           <div><h2>Baseline Meal Plan</h2><span class="card-head-sub">Default daily plan · edits never alter past history</span></div>
           <button class="btn-soft btn-sm" data-action="open-add-food">+ Food</button>
         </div>
-        <div class="stats-grid" style="margin-bottom:8px">
+        <div class="stats-grid" style="margin-bottom:10px">
           <div class="stat-tile"><strong id="fpKcal">${Math.round(tot[0])}</strong><span>of ${T.k} kcal</span></div>
           <div class="stat-tile"><strong id="fpProt">${Math.round(tot[1])}g</strong><span>of ${T.p}g P</span></div>
           <div class="stat-tile"><strong id="fpCarb">${Math.round(tot[2])}g</strong><span>carbs</span></div>
         </div>
-        <small style="display:block;margin-bottom:6px;font-weight:700">Switch Regional Indian Preset:</small>
-        <div class="chip-grid">${VT_REGIONS.map(r => `<button class="chip-btn ${S.profile?.region === r.id ? "active" : ""}" data-action="switch-region" data-region="${r.id}">${r.label}</button>`).join("")}</div>
+        <div class="row row-wrap" style="margin:0;gap:8px">
+          <small style="font-weight:700;flex:none">Regional Indian Preset:</small>
+          <div class="chip-grid">${VT_REGIONS.map(r => `<button class="chip-btn ${S.profile?.region === r.id ? "active" : ""}" data-action="switch-region" data-region="${r.id}">${r.label}</button>`).join("")}</div>
+        </div>
       </section>
-
-      ${S.plan.meals.map((m, i) => {
-        const mt = m.items.reduce((a, it) => a.map((v, k) => v + foodMac(it.f, it.q)[k]), [0, 0, 0, 0, 0]);
-        return `<section class="card"><div class="card-head"><div><h2>${esc(m.name)}</h2><span class="card-head-sub" id="mealSum-${i}">${Math.round(mt[0])} kcal · P ${Math.round(mt[1])}g · C ${Math.round(mt[2])}g · F ${Math.round(mt[3])}g</span></div></div>
-          ${m.items.map((it, j) => `<div class="row"><span>${esc(it.f)} <small style="display:inline">(${getFood(it.f).unit || "g"})</small></span><input type="number" step="any" min="0" inputmode="decimal" class="tnum" style="width:94px" data-base-qty="${i}-${j}" value="${it.q}"></div>`).join("")}</section>`;
-      }).join("")}
     </div>
 
-    <div class="desk-col">
+    ${S.plan.meals.map((m, i) => {
+      const mt = m.items.reduce((a, it) => a.map((v, k) => v + foodMac(it.f, it.q)[k]), [0, 0, 0, 0, 0]);
+      return `<section class="card"><div class="card-head"><div><h2>${esc(m.name)}</h2><span class="card-head-sub" id="mealSum-${i}">${Math.round(mt[0])} kcal · P ${Math.round(mt[1])}g · C ${Math.round(mt[2])}g · F ${Math.round(mt[3])}g</span></div></div>
+        ${m.items.map((it, j) => `<div class="row"><span>${esc(it.f)} <small style="display:inline">(${getFood(it.f).unit || "g"})</small></span><input type="number" step="any" min="0" inputmode="decimal" class="tnum" style="width:94px" data-base-qty="${i}-${j}" value="${it.q}"></div>`).join("")}</section>`;
+    }).join("")}
+
+    <div class="desk-span-2">
       <section class="card">
         <h2>What to Eat — ${esc(diet)}</h2>
-        <p class="mute" style="margin-bottom:8px">${esc(dg.tip)}</p>
-        <div class="eat-list">${dg.eatMore.map(it => `<div class="eat-item"><span class="eat-icon">${it.icon}</span><div><strong>${esc(it.title)}</strong><small>${esc(it.sub)}</small></div></div>`).join("")}</div>
-        <h3 style="margin:12px 0 6px;color:var(--coral)">Limit / Watch Out</h3>
-        <div class="eat-list">${dg.limit.map(it => `<div class="eat-item"><span class="eat-icon">${it.icon}</span><div><strong>${esc(it.title)}</strong><small>${esc(it.sub)}</small></div></div>`).join("")}</div>
+        <p class="mute" style="margin-bottom:10px">${esc(dg.tip)}</p>
+        <div class="eat-split">
+          <div>
+            <h3 style="margin:0 0 8px;color:var(--acc)">Eat More Of</h3>
+            <div class="eat-list">${dg.eatMore.map(it => `<div class="eat-item"><span class="eat-icon">${it.icon}</span><div><strong>${esc(it.title)}</strong><small>${esc(it.sub)}</small></div></div>`).join("")}</div>
+          </div>
+          <div>
+            <h3 style="margin:0 0 8px;color:var(--coral)">Limit / Watch Out</h3>
+            <div class="eat-list">${dg.limit.map(it => `<div class="eat-item"><span class="eat-icon">${it.icon}</span><div><strong>${esc(it.title)}</strong><small>${esc(it.sub)}</small></div></div>`).join("")}</div>
+          </div>
+        </div>
       </section>
     </div>
   </div>`;
@@ -548,7 +557,6 @@ function renderProgressTab() {
   const ratio = lastSh && lastW ? +(lastSh / lastW).toFixed(2) : null;
   const gaugePct = ratio ? Math.min(100, Math.max(4, ((ratio - 1.05) / (1.7 - 1.05)) * 100)) : 50;
 
-  // Weekly Sunday Check-In (last 7d vs prior 7d)
   const sliceAvg = (startAgo, field) => {
     const arr = [];
     for (let i = startAgo; i < startAgo + 7; i++) { const r = S.days[addDays(isoDate(), -i)]; if (r && Number(r[field]) > 0) arr.push(Number(r[field])); }
@@ -577,59 +585,57 @@ function renderProgressTab() {
 
   const curRec = getDayRec(activeDay);
   return `<div class="view-enter desk-grid">
-    <div class="desk-col">
-      <section class="card">
-        <div class="card-head">
-          <div><h2>Weekly Check-In</h2><span class="card-head-sub">Last 7 days vs previous week</span></div>
-          <div style="display:flex;gap:4px">${[14, 30, 90, 0].map(r => `<button class="chip-btn ${progressRange === r ? "active" : ""}" data-action="set-range" data-range="${r}">${r === 0 ? "All" : r + "D"}</button>`).join("")}</div>
-        </div>
-        <div class="stats-grid">
-          <div class="stat-tile"><strong>${thisKg ? VT_UI.fmtWeight(thisKg, S.units) : "–"}</strong><span>${wkDiff ? `${wkDiff > 0 ? "+" : ""}${wkDiff} kg/wk` : "7d avg"}</span></div>
-          <div class="stat-tile"><strong>${avgSteps ? Math.round(avgSteps).toLocaleString() : "–"}</strong><span>Avg steps</span></div>
-          <div class="stat-tile"><strong>${avgSleep ? avgSleep.toFixed(1) + "h" : "–"}</strong><span>Avg sleep</span></div>
-        </div>
-        <div style="margin-top:8px">
-          <div class="row" style="margin:0"><span style="font-size:12.5px;font-weight:700">V-Taper Ratio (Shoulder ÷ Waist)</span><strong class="tnum" style="color:var(--acc)">${ratio ? `${ratio}×` : "Log below"}</strong></div>
-          <div class="gauge-track"><div class="gauge-marker" style="left:${gaugePct}%"></div></div>
-          <div class="row" style="margin:0;font-size:10.5px;color:var(--mute)"><span>1.1</span><span>Athletic 1.4</span><span style="flex:none">Golden 1.6</span></div>
-        </div>
-      </section>
+    <section class="card">
+      <div class="card-head">
+        <div><h2>Weekly Check-In</h2><span class="card-head-sub">Last 7 days vs previous week</span></div>
+        <div style="display:flex;gap:4px">${[14, 30, 90, 0].map(r => `<button class="chip-btn ${progressRange === r ? "active" : ""}" data-action="set-range" data-range="${r}">${r === 0 ? "All" : r + "D"}</button>`).join("")}</div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-tile"><strong>${thisKg ? VT_UI.fmtWeight(thisKg, S.units) : "–"}</strong><span>${wkDiff ? `${wkDiff > 0 ? "+" : ""}${wkDiff} kg/wk` : "7d avg"}</span></div>
+        <div class="stat-tile"><strong>${avgSteps ? Math.round(avgSteps).toLocaleString() : "–"}</strong><span>Avg steps</span></div>
+        <div class="stat-tile"><strong>${avgSleep ? avgSleep.toFixed(1) + "h" : "–"}</strong><span>Avg sleep</span></div>
+      </div>
+      <div style="margin-top:8px">
+        <div class="row" style="margin:0"><span style="font-size:12.5px;font-weight:700">V-Taper Ratio (Shoulder ÷ Waist)</span><strong class="tnum" style="color:var(--acc)">${ratio ? `${ratio}×` : "Log below"}</strong></div>
+        <div class="gauge-track"><div class="gauge-marker" style="left:${gaugePct}%"></div></div>
+        <div class="row" style="margin:0;font-size:10.5px;color:var(--mute)"><span>1.1</span><span>Athletic 1.4</span><span style="flex:none">Golden 1.6</span></div>
+      </div>
+    </section>
 
-      <section class="card">
-        <h2>Weight Trend &amp; 7-Day Average</h2>
-        ${VT_UI.lineChart(kgPts, { avg: avgKg, goal: Number(S.profile?.tw) || null, label: "Weight trend" })}
-      </section>
+    <section class="card">
+      <h2>Waist &amp; V-Taper Measurements</h2>
+      ${VT_UI.lineChart(waistPts, { color: "var(--sky)", label: "Waist trend", empty: "Log waist on Today to track V-Taper tightness." })}
+      <div class="two-col" style="margin-top:8px">
+        <div class="field" style="margin:0"><label class="field-label">Shoulder (cm)</label><input type="number" step="0.1" data-log="shoulder" value="${esc(curRec.shoulder || "")}" placeholder="e.g. 114"></div>
+        <div class="field" style="margin:0"><label class="field-label">Chest (cm)</label><input type="number" step="0.1" data-log="chest" value="${esc(curRec.chest || "")}" placeholder="e.g. 98"></div>
+      </div>
+    </section>
 
-      <section class="card">
-        <div class="card-head"><div><h2>Progress Photos</h2><span class="card-head-sub">${photos.length} saved locally (private)</span></div><label class="btn-soft btn-sm" style="cursor:pointer">+ Photo<input type="file" id="photoInput" accept="image/*" hidden></label></div>
-        ${compareHtml}
-      </section>
-    </div>
+    <section class="card">
+      <h2>Weight Trend &amp; 7-Day Average</h2>
+      ${VT_UI.lineChart(kgPts, { avg: avgKg, goal: Number(S.profile?.tw) || null, label: "Weight trend" })}
+    </section>
 
-    <div class="desk-col">
-      <section class="card">
-        <h2>Waist &amp; V-Taper Measurements</h2>
-        ${VT_UI.lineChart(waistPts, { color: "var(--sky)", label: "Waist trend", empty: "Log waist on Today to track V-Taper tightness." })}
-        <div class="two-col" style="margin-top:8px">
-          <div class="field" style="margin:0"><label class="field-label">Shoulder (cm)</label><input type="number" step="0.1" data-log="shoulder" value="${esc(curRec.shoulder || "")}" placeholder="e.g. 114"></div>
-          <div class="field" style="margin:0"><label class="field-label">Chest (cm)</label><input type="number" step="0.1" data-log="chest" value="${esc(curRec.chest || "")}" placeholder="e.g. 98"></div>
-        </div>
-      </section>
+    <section class="card">
+      <h2>Lift Progression</h2>
+      <select data-action-select="pick-lift" style="margin:6px 0;padding:7px 10px;font-size:13px">${liftOpts.map(ex => `<option value="${ex.id}" ${ex.id === selectedLiftId ? "selected" : ""}>${esc(ex.name)}</option>`).join("")}</select>
+      ${VT_UI.lineChart(liftPts, { color: "var(--amber)", label: "Lift reps trend" })}
+    </section>
 
-      <section class="card">
-        <h2>Lift Progression</h2>
-        <select data-action-select="pick-lift" style="margin:6px 0;padding:7px 10px;font-size:13px">${liftOpts.map(ex => `<option value="${ex.id}" ${ex.id === selectedLiftId ? "selected" : ""}>${esc(ex.name)}</option>`).join("")}</select>
-        ${VT_UI.lineChart(liftPts, { color: "var(--amber)", label: "Lift reps trend" })}
-      </section>
+    <section class="card">
+      <div class="card-head"><div><h2>Progress Photos</h2><span class="card-head-sub">${photos.length} saved locally (private)</span></div><label class="btn-soft btn-sm" style="cursor:pointer">+ Photo<input type="file" id="photoInput" accept="image/*" hidden></label></div>
+      ${compareHtml}
+    </section>
 
-      <section class="card">
-        <div class="card-head"><h2>History</h2><span class="mute">${all.length} days · tap to edit</span></div>
+    <section class="card">
+      <div class="card-head"><h2>History</h2><span class="mute">${all.length} days · scroll / tap to edit</span></div>
+      <div class="history-scroll">
         ${all.slice().reverse().slice(0, 45).map(ds => {
           const dr = S.days[ds], mc = Object.values(dr.mealChecks || {}).filter(Boolean).length;
           return `<button class="history-row" data-action="open-history-day" data-date="${ds}"><div><div class="history-date">${ds}</div><div class="history-sub tnum">${VT_UI.fmtWeight(dr.kg, S.units)} · waist ${VT_UI.fmtLen(dr.waist, S.units)} · ${dr.steps ? Number(dr.steps).toLocaleString() + " steps" : "–"}</div></div><span class="badge badge-mute">${mc}/${S.plan.meals.length} meals</span></button>`;
         }).join("")}
-      </section>
-    </div>
+      </div>
+    </section>
   </div>`;
 }
 
