@@ -714,6 +714,7 @@ function renderMeTab() {
         </div>
         <div class="row row-wrap" style="margin-top:10px">
           <button class="btn-primary btn-sm" data-action="save-targets">Save targets</button>
+          ${S.prevPlan ? `<button class="btn-soft btn-sm" data-action="restore-prev-plan">Undo AI plan</button>` : ""}
           <button class="btn-sm" data-action="backup-file">Download JSON</button>
           <button class="btn-soft btn-sm" data-action="load-demo">Load demo</button>
           <button class="btn-danger btn-sm" data-action="reset-all">Reset</button>
@@ -1152,9 +1153,43 @@ document.addEventListener("click", async e => {
   }
   if (act === "apply-ai-plan") {
     const msg = S.aiHistory?.[Number(btn.dataset.idx)];
-    if (msg?.planUpdate) {
-      S.plan.targets = { k: msg.planUpdate.k, p: msg.planUpdate.p, c: msg.planUpdate.c, f: msg.planUpdate.f, fib: msg.planUpdate.fib };
-      saveDB(); closeModal(); draw(); VT_UI.confetti(40); toast("AI Coach targets applied! 🎯");
+    const u = msg?.planUpdate;
+    if (u) {
+      const scope = btn.dataset.scope || "full";
+      S.prevPlan = structuredClone(S.plan);
+      const t = u.targets || (u.k ? { k: u.k, p: u.p, c: u.c, f: u.f, fib: u.fib } : null);
+      if (t) S.plan.targets = { k: t.k, p: t.p, c: t.c, f: t.f, fib: t.fib || 28 };
+      const applied = [];
+      if (t) applied.push("targets");
+      if (scope === "full") {
+        if (u.region && S.profile) {
+          S.profile.region = u.region;
+          if (!u.meals) {
+            const regen = generatePlan({ ...S.profile, region: u.region, diet: u.diet || S.profile.diet });
+            S.plan.meals = regen.meals;
+            applied.push(`${u.region} meals`);
+          }
+        }
+        if (u.diet && S.profile) S.profile.diet = u.diet;
+        if (u.meals?.length) { S.plan.meals = structuredClone(u.meals); applied.push(`${u.meals.length} meals`); }
+        if (u.workouts && Object.keys(u.workouts).length) {
+          S.plan.workouts = structuredClone(u.workouts);
+          if (S.profile) S.profile.days = Object.keys(u.workouts).length;
+          applied.push(`${Object.keys(u.workouts).length}-day split`);
+        }
+      }
+      S.plan.createdAt = new Date().toISOString();
+      S.plan.aiNote = u.note || "";
+      saveDB(); closeModal(); draw(); VT_UI.confetti(45);
+      toast(`Applied AI ${applied.join(" + ")}! (Previous plan saved in Me)`);
+    }
+    return;
+  }
+  if (act === "restore-prev-plan") {
+    if (S.prevPlan) {
+      S.plan = structuredClone(S.prevPlan);
+      S.prevPlan = null;
+      saveDB(); draw(); toast("Previous plan restored ✓");
     }
     return;
   }
@@ -1218,9 +1253,31 @@ document.addEventListener("click", async e => {
     return;
   }
   if (act === "export-xlsx") { try { await VT_SHEETS.exportExcel(S); toast("7-tab Excel exported!"); } catch (err) { toast(String(err)); } return; }
+  if (act === "save-sheets-cfg") {
+    const cid = $("#cfgOauthClient")?.value.trim() || "";
+    S.sheets = { ...(S.sheets || {}), oauthClientId: cid };
+    saveDB(); draw(); toast(cid ? "OAuth Client ID saved locally!" : "OAuth Client ID cleared."); return;
+  }
   if (act === "sync-sheets") {
-    try { const r = await VT_SHEETS.syncToGoogleSheets(S); S.sheets = { connected: true, sheetUrl: r.sheetUrl || S.sheets.sheetUrl, lastSync: new Date().toISOString() }; saveDB(); draw(); toast("Synced to Google Sheets!"); }
-    catch (err) { toast(err.message); }
+    const cid = $("#cfgOauthClient")?.value.trim();
+    if (cid !== undefined) S.sheets = { ...(S.sheets || {}), oauthClientId: cid };
+    saveDB();
+    const st = $("#sheetsStatus");
+    if (st) st.innerHTML = `<div class="banner banner-info" style="margin:0">Connecting to Google Sheets…</div>`;
+    try {
+      const r = await VT_SHEETS.syncToGoogleSheets(S);
+      S.sheets = {
+        ...(S.sheets || {}),
+        connected: true,
+        spreadsheetId: r.spreadsheetId || S.sheets?.spreadsheetId || "",
+        sheetUrl: r.sheetUrl || S.sheets?.sheetUrl || "",
+        lastSync: new Date().toISOString()
+      };
+      saveDB(); draw(); toast("Synced all 7 tabs to Google Sheets! ✓");
+    } catch (err) {
+      if (st) st.innerHTML = `<div class="banner banner-warn" style="margin:0">${esc(err.message)}</div>`;
+      else toast(err.message);
+    }
     return;
   }
   if (act === "backup-file") {

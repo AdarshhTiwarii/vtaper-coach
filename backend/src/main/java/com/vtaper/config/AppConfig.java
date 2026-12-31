@@ -47,7 +47,7 @@ public class AppConfig {
                 .cors(c -> c.configurationSource(corsSource))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/health", "/api/plans/**", "/api/coach/**", "/api/lens/**", "/api/nutrition/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/actuator/health").permitAll()
+                        .requestMatchers("/", "/api/health", "/api/plans/**", "/api/coach/**", "/api/lens/**", "/api/nutrition/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/actuator/health").permitAll()
                         .requestMatchers("/api/sheets/**").permitAll()
                         .anyRequest().authenticated())
                 .build();

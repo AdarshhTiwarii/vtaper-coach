@@ -69,18 +69,145 @@ const VT_SHEETS = {
     X.writeFile(wb, `vtaper-workbook-${new Date().toISOString().slice(0, 10)}.xlsx`);
   },
 
-  async syncToGoogleSheets(state) {
-    const url = state.aiConfig?.backendUrl?.replace(/\/$/, "");
-    if (!url || !state.authToken) {
-      throw new Error("Sign in with Google via the Spring Boot backend in Me → Account & Sync to sync directly to your Drive Sheet.");
-    }
-    const payload = { sheetTitle: `V-Taper Tracker — ${state.profile?.name || "Personal"}`, tabs: this.buildWorkbookData(state) };
-    const res = await fetch(`${url}/api/sheets/sync`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
-      body: JSON.stringify(payload)
+  _accessToken: null,
+  _tokenExpiry: 0,
+  SCOPE: "https://www.googleapis.com/auth/drive.file",
+  TAB_NAMES: ["Profile", "MealPlan", "WorkoutPlan", "DailyLog", "SetLogs", "Measurements", "AIHistory"],
+
+  loadGoogleGIS() {
+    if (window.google?.accounts?.oauth2) return Promise.resolve(window.google.accounts.oauth2);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://accounts.google.com/gsi/client";
+      s.async = true;
+      s.onload = () => resolve(window.google.accounts.oauth2);
+      s.onerror = () => reject(new Error("Couldn't load Google Sign-In script. Check your internet connection."));
+      document.head.appendChild(s);
     });
-    if (!res.ok) throw new Error("Google Sheets sync failed. Check OAuth token or backend logs.");
-    return res.json();
+  },
+
+  async requestAccessToken(clientId) {
+    if (this._accessToken && Date.now() < this._tokenExpiry - 60000) {
+      return this._accessToken;
+    }
+    const oauth2 = await this.loadGoogleGIS();
+    return new Promise((resolve, reject) => {
+      const client = oauth2.initTokenClient({
+        client_id: clientId,
+        scope: this.SCOPE,
+        callback: resp => {
+          if (resp?.error) {
+            reject(new Error(resp.error_description || `Google sign-in cancelled (${resp.error}).`));
+            return;
+          }
+          this._accessToken = resp.access_token;
+          this._tokenExpiry = Date.now() + (Number(resp.expires_in || 3600) * 1000);
+          resolve(this._accessToken);
+        }
+      });
+      client.requestAccessToken({ prompt: this._accessToken ? "" : "consent" });
+    });
+  },
+
+  clearToken() {
+    this._accessToken = null;
+    this._tokenExpiry = 0;
+  },
+
+  async _sheetsFetch(url, token, opts = {}) {
+    const res = await fetch(url, {
+      ...opts,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(opts.headers || {}) }
+    });
+    if (res.status === 401) this.clearToken();
+    return res;
+  },
+
+  async syncDirectBrowserOAuth(state) {
+    const clientId = (state.sheets?.oauthClientId || "").trim();
+    if (!clientId) {
+      throw new Error("Paste your free Google OAuth Client ID first (see Setup guide below) — or use Export Excel (.xlsx) offline.");
+    }
+    const token = await this.requestAccessToken(clientId);
+    const tabs = this.buildWorkbookData(state);
+    let sheetId = (state.sheets?.spreadsheetId || "").trim();
+    let sheetUrl = state.sheets?.sheetUrl || "";
+
+    // Verify existing sheet is still accessible; otherwise create a fresh 7-tab Sheet
+    if (sheetId) {
+      const check = await this._sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}?fields=spreadsheetId,spreadsheetUrl,sheets.properties.title`, token);
+      if (check.ok) {
+        const meta = await check.json();
+        sheetUrl = meta.spreadsheetUrl || sheetUrl;
+        const existingTitles = new Set((meta.sheets || []).map(s => s.properties?.title));
+        const missing = this.TAB_NAMES.filter(t => !existingTitles.has(t));
+        if (missing.length) {
+          await this._sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}:batchUpdate`, token, {
+            method: "POST",
+            body: JSON.stringify({ requests: missing.map(title => ({ addSheet: { properties: { title } } })) })
+          });
+        }
+      } else if (check.status === 404 || check.status === 403) {
+        sheetId = "";
+      } else {
+        throw new Error(`Google Sheets returned HTTP ${check.status}. Make sure Google Sheets API is enabled in your Cloud project.`);
+      }
+    }
+
+    if (!sheetId) {
+      const title = `V-Taper Tracker — ${state.profile?.name || "Personal"}`;
+      const createRes = await this._sheetsFetch("https://sheets.googleapis.com/v4/spreadsheets", token, {
+        method: "POST",
+        body: JSON.stringify({
+          properties: { title },
+          sheets: this.TAB_NAMES.map(t => ({ properties: { title: t, gridProperties: { frozenRowCount: 1 } } }))
+        })
+      });
+      if (!createRes.ok) {
+        const err = await createRes.json().catch(() => ({}));
+        throw new Error(err?.error?.message || `Couldn't create Sheet (HTTP ${createRes.status}). Enable Google Sheets API in Cloud Console.`);
+      }
+      const created = await createRes.json();
+      sheetId = created.spreadsheetId;
+      sheetUrl = created.spreadsheetUrl;
+    }
+
+    // Clear old values cleanly before writing latest snapshot across all 7 tabs
+    await this._sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values:batchClear`, token, {
+      method: "POST",
+      body: JSON.stringify({ ranges: this.TAB_NAMES.map(t => `${t}!A1:Z5000`) })
+    });
+
+    const data = Object.entries(tabs).map(([name, rows]) => ({ range: `${name}!A1`, values: rows }));
+    const writeRes = await this._sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values:batchUpdate`, token, {
+      method: "POST",
+      body: JSON.stringify({ valueInputOption: "USER_ENTERED", data })
+    });
+    if (!writeRes.ok) {
+      const err = await writeRes.json().catch(() => ({}));
+      throw new Error(err?.error?.message || `Couldn't update Sheet rows (HTTP ${writeRes.status}).`);
+    }
+
+    return { spreadsheetId: sheetId, sheetUrl, tabCount: data.length, mode: "Google OAuth" };
+  },
+
+  async syncToGoogleSheets(state) {
+    // 1. Prefer direct browser OAuth (zero backend needed, least-privilege drive.file scope)
+    if ((state.sheets?.oauthClientId || "").trim()) {
+      return this.syncDirectBrowserOAuth(state);
+    }
+    // 2. Fallback: companion Spring Boot API if configured with a JWT token
+    const url = state.aiConfig?.backendUrl?.replace(/\/$/, "");
+    if (url && state.authToken) {
+      const payload = { sheetTitle: `V-Taper Tracker — ${state.profile?.name || "Personal"}`, tabs: this.buildWorkbookData(state) };
+      const res = await fetch(`${url}/api/sheets/sync`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${state.authToken}` },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error("Google Sheets sync failed. Check OAuth token or backend logs.");
+      return res.json();
+    }
+    throw new Error("Paste a free Google OAuth Client ID in Me → Google Sheets Sync (or use Export Excel .xlsx).");
   }
 };

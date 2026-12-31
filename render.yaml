@@ -1,0 +1,22 @@
+# Render Blueprint — 100% Free Docker Web Service for V-Taper Spring Boot 3 API
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: vtaper-coach-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://*.netlify.app,http://localhost:8080,http://127.0.0.1:8765
+      - key: RATE_LIMIT_PER_MIN
+        value: "20"

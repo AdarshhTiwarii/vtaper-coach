@@ -49,7 +49,7 @@ public class ApiControllers {
     @Tag(name = "AI Coach")
     @Operation(summary = "Chat with Gemini AI Coach using selected persona")
     public CoachChatResponse coachChat(@Valid @RequestBody CoachChatRequest req, HttpServletRequest http) {
-        rateLimitService.checkAllowed(http.getRemoteAddr());
+        rateLimitService.checkAllowed(clientKey(http));
         return geminiService.chat(req);
     }
 
@@ -57,7 +57,7 @@ public class ApiControllers {
     @Tag(name = "Nutrition AI")
     @Operation(summary = "Parse voice/text meal description into estimated macros")
     public FoodItemsResponse parseMeal(@Valid @RequestBody FoodParseRequest req, HttpServletRequest http) {
-        rateLimitService.checkAllowed(http.getRemoteAddr());
+        rateLimitService.checkAllowed(clientKey(http));
         return geminiService.parseMealText(req.text());
     }
 
@@ -65,7 +65,7 @@ public class ApiControllers {
     @Tag(name = "Nutrition AI")
     @Operation(summary = "Analyze plate photo with Gemini Vision to estimate calories & macros")
     public FoodItemsResponse analyzeLens(@Valid @RequestBody FoodLensRequest req, HttpServletRequest http) {
-        rateLimitService.checkAllowed(http.getRemoteAddr());
+        rateLimitService.checkAllowed(clientKey(http));
         return geminiService.analyzeFoodPhoto(req);
     }
 
@@ -75,5 +75,13 @@ public class ApiControllers {
     public SheetsSyncResponse syncSheets(@Valid @RequestBody SheetsSyncRequest req,
                                          @RequestHeader(value = "Authorization", required = false) String authHeader) {
         return sheetsService.sync(req, authHeader);
+    }
+
+    private String clientKey(HttpServletRequest req) {
+        String xff = req.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.isBlank()) {
+            return xff.split(",")[0].trim();
+        }
+        return req.getRemoteAddr() == null ? "unknown" : req.getRemoteAddr();
     }
 }

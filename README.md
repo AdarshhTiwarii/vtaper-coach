@@ -3,34 +3,36 @@
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](backend/)
 [![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F?logo=springboot&logoColor=white)](backend/)
+[![Gemini 4 Hydrogen](https://img.shields.io/badge/AI-Gemini%204%20Hydrogen-4285F4?logo=googlegemini&logoColor=white)](https://aistudio.google.com/apikey)
 [![PWA](https://img.shields.io/badge/Frontend-Offline--First%20PWA-0a7c5f)](frontend/)
-[![License: MIT](https://img.shields.io/badge/Cost-100%25%20Free%20Stack-10b981)](#)
+[![Cost](https://img.shields.io/badge/Stack-100%25%20Free-10b981)](#)
 
-A **100% free, local-first V-Taper fitness & nutrition platform** combining a responsive, spring-animated **Netlify PWA** (`frontend/`) with a production-style **Java 21 + Spring Boot 3** companion REST API (`backend/`).
+A **100% free, local-first V-Taper fitness & nutrition platform** combining a responsive, spring-animated **Netlify PWA** (`frontend/`) with a production-style **Java 21 + Spring Boot 3.4** companion REST API (`backend/`).
 
-> Built for real daily personal use—and architected cleanly to showcase full-stack Java, REST API design, security, validation, Docker, CI, and modern PWA craftsmanship.
+> Built for real daily personal use—and architected cleanly to showcase full-stack Java, REST API design, security, validation, Docker, Render Blueprint deployment, CI testing, and modern offline-first PWA craftsmanship.
 
 ## Highlights
 
-### Frontend PWA (`frontend/`) — Layout A (`Today · Workout · Food · Progress · Me`)
+### Frontend PWA (`frontend/`) — Responsive Sidebar + Mobile Tab Bar
 - **4 Live Switchable Themes:** *Mint Spring*, *Bold Obsidian*, *Warm Sage*, and *Frosted Glass* with spring physics, sliding active tab pill, confetti celebrations, haptics, and `prefers-reduced-motion` support.
-- **Interactive AI Coach & 3 Personas:** Choose *Supportive Bro-Coach*, *Strict Science Coach*, or *Cute Habit Buddy*. Runs via Spring Boot backend, BYO free Gemini key, or smart offline fallback.
-- **Photo Food Lens & Voice Logging:** Snap your plate (Gemini Vision) or speak/type meals (*"2 butter rotis, palak paneer and chai"*) using the built-in Web Speech API.
-- **Regional Indian Food Packs:** Switch cleanly between *North*, *South*, *West*, *East*, and *Hostel/PG* high-protein presets with allergy-safe multi-select swaps and a *"What should I eat?"* leftover-macro dinner suggester.
-- **Active Workout Mode:** Full-screen stopwatch focus view, **Gym vs Home** 1-tap toggle, superset tags & tempo cues, **PR flame detector**, **1-tap exercise swap**, **2-pose animated illustration stage** (no stick figures!), custom exercise creator, rest timer with chime & **brown noise** focus audio, and free **Spotify / YouTube playlist embeds**.
-- **V-Taper Analytics:** Weekly Sunday Check-In, **Shoulder ÷ Waist Ratio Gauge**, weight + 7-day rolling average chart, waist trend, lift progression, **local Before/After Progress Photo Slider**, **16:8 Fasting timer**, supplement checklist, meal/water reminders, and `kg/cm ↔ lb/in` units toggle.
-- **One-Tap Demo Mode:** Tap **Try demo data** on onboarding (or in **Me**) to explore 21 days of realistic logs and charts instantly.
+- **Full AI Grill-to-Plan Coach:** 3 personas (*Supportive Bro-Coach*, *Strict Science Coach*, *Cute Habit Buddy*). Chat via **Gemini 4 Hydrogen / 3.5 Flash-Lite** (free tier), Spring Boot API, or smart offline coach. Answer 2 quick "Grill me" rounds and preview + apply updated **macro targets, weekly workout split, and regional meal plan**—with 1-tap **Undo AI plan** safety!
+- **Photo Food Lens & Voice Logging:** Snap your plate (compressed Vision upload + editable review-before-log) or speak/type meals (*"2 butter rotis, palak paneer and chai"*) using the Web Speech API.
+- **Regional Indian Food Packs:** Switch cleanly between *North*, *South*, *West*, *East*, and *PG / No-Cook* high-protein presets with allergy-safe multi-select swaps and a *"What should I eat?"* leftover-macro dinner suggester.
+- **Active Workout Mode & Real-Human Demos:** Full-screen focus view, **Gym vs Home** toggle, superset tags & tempo cues, **PR flame detector**, **1-tap exercise swap**, **14 public-domain 2-frame Start/Peak photo demos** ([`free-exercise-db`](https://github.com/yuhonas/free-exercise-db), Unlicense — bundled offline in `assets/demos/`), rest timer with chime & **brown noise** focus audio, and free **Spotify / YouTube Music / YouTube** embeds.
+- **Real Google Sheets OAuth Sync (`drive.file`):** Direct browser-side **Google Identity Services OAuth + Sheets API v4** creates and updates all **7 tabs** in the user's own Google Drive (zero billing, least-privilege scope), plus instant lazy-loaded `.xlsx` export and JSON backup.
+- **Network-First App Shell:** Service worker (`sw.js`) serves HTML/CSS/JS **network-first** so Netlify deploys appear immediately while keeping all assets & logs working offline via IndexedDB.
 
 ### Backend API (`backend/`) — Java 21 & Spring Boot 3.4
 - **Immutable Java `record` DTOs** with Jakarta Bean Validation & structured `@RestControllerAdvice` `ApiError` responses.
-- **Server-side Gemini 2.5 Flash client** (`RestClient`) keeping `GEMINI_API_KEY` off the browser—with **sliding-window per-client rate limiting**.
-- **7-Tab Google Sheets Sync contract** (`Profile`, `MealPlan`, `WorkoutPlan`, `DailyLog`, `SetLogs`, `Measurements`, `AIHistory`) + lazy client-side `.xlsx` export.
-- **Stateless Spring Security**, HMAC-SHA256 **JWT service** (`JJWT`), **Swagger/OpenAPI UI** (`/swagger-ui.html`), **Actuator health**, **multi-stage Alpine Dockerfile**, **JUnit 5 + MockMvc tests**, and **GitHub Actions CI**.
+- **Server-side Gemini 4 Hydrogen client** (`RestClient`, `x-goog-api-key` header, structured JSON mode) keeping `GEMINI_API_KEY` off the browser—protected by a **proxy-aware sliding-window per-client rate limiter** (`X-Forwarded-For` + `forward-headers-strategy: native`).
+- **One-Click Free Render Deployment:** Root [`render.yaml`](render.yaml) Blueprint builds `backend/Dockerfile`, configures health checks (`/api/health`), auto-generates `JWT_SECRET`, and redirects `/` → **`/swagger-ui.html`**.
+- **Stateless Spring Security**, HMAC-SHA256 **JWT service** (`JJWT`), **Actuator health**, **multi-stage Alpine Dockerfile**, **12 JUnit 5 + MockMvc tests**, and **GitHub Actions CI**.
 
 ## API Endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
+| `GET` | `/` | Redirects to interactive Swagger UI (`/swagger-ui.html`) |
 | `GET` | `/api/health` | Service status & Gemini key readiness |
 | `POST` | `/api/plans/generate` | Safe BMR, TDEE, V-Taper macro & split calculation |
 | `POST` | `/api/coach/chat` | Persona-aware Gemini AI Coach chat (rate-limited) |
@@ -40,22 +42,26 @@ A **100% free, local-first V-Taper fitness & nutrition platform** combining a re
 
 ## Quickstart
 
-### Option 1: Docker Compose (Full Stack)
+### Option 1: Netlify PWA (Zero Backend Needed)
+Deploy the `frontend/` folder directly to Netlify (`netlify.toml` included). Users get offline IndexedDB storage, 7-tab `.xlsx` export, optional **free Google Sheets OAuth sync**, and optional BYO **free Google AI Studio Gemini key** (`AQ.…` or `AIza…`) in **Me**.
+
+### Option 2: Deploy Free Spring Boot Backend (Render Blueprint)
+1. In [Render](https://dashboard.render.com), click **New → Blueprint** and select your forked `vtaper-coach` repo (`render.yaml` is auto-detected).
+2. Enter your free `GEMINI_API_KEY` from [aistudio.google.com/apikey](https://aistudio.google.com/apikey) when prompted (`plan: free`).
+3. Once live, copy your `https://<service>.onrender.com` URL into V-Taper **Me → AI Coach & Gemini API → Spring Boot URL** — friends can now chat without creating their own API key!
+4. Share `https://<service>.onrender.com/swagger-ui.html` on your resume for live API testing.
+
+### Option 3: Docker Compose / Local Dev
 ```bash
 cp .env.example .env   # optional: add free GEMINI_API_KEY
 docker compose up --build
 ```
-- Frontend: `http://localhost:3000`
-- Backend Swagger UI: `http://localhost:8080/swagger-ui.html`
-
-### Option 2: Netlify (Static PWA Only — Zero Backend Needed)
-Deploy the `frontend/` folder directly to Netlify (`netlify.toml` included). Users get instant offline storage, 7-tab Excel export, and optional BYO free Gemini key in **Me**.
-
-### Option 3: Local Backend Dev
+Or run tests and start the API locally:
 ```bash
 cd backend
-mvn test
+mvn test               # 12/12 JUnit 5 + MockMvc tests
 mvn spring-boot:run
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the Mermaid diagram and Architecture Decision Records.
+## Architecture
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the Mermaid system diagram and Architecture Decision Records.

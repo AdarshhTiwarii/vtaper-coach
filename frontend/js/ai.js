@@ -23,11 +23,19 @@ const VT_AI = {
   getCoachSystem(profile, plan) {
     const style = VT_COACH_STYLES.find(c => c.id === (profile?.coachStyle || "bro")) || VT_COACH_STYLES[0];
     const T = plan?.targets || {};
+    const validExIds = VT_EXERCISES.map(e => e.id).join(", ");
+    const validFoods = Object.keys(VT_FOODS).join(", ");
     return `${style.prompt}
-User context: Name=${profile?.name || "User"}, ${profile?.age || "?"}y ${profile?.sex || "?"}, ${profile?.cm || "?"}cm, ${profile?.kg || "?"}kg, Target=${profile?.tw || "?"}kg, Goals=${(profile?.goals || []).join("/")}, Equipment=${(profile?.equipment || []).join("/")}, Diet=${profile?.diet || "Vegetarian"}, Region=${profile?.region || "north"}, Allergies=${(profile?.allergies || []).join("/")}, CurrentTargets=${T.k || "?"}kcal/${T.p || "?"}gP.
+User context: Name=${profile?.name || "User"}, ${profile?.age || "?"}y ${profile?.sex || "?"}, ${profile?.cm || "?"}cm, ${profile?.kg || "?"}kg, Target=${profile?.tw || "?"}kg, Goals=${(profile?.goals || []).join("/")}, Equipment=${(profile?.equipment || []).join("/")}, Diet=${profile?.diet || "Vegetarian"}, Region=${profile?.region || "north"}, Days=${profile?.days || 5}, Allergies=${(profile?.allergies || []).join("/")}, CurrentTargets=${T.k || "?"}kcal/${T.p || "?"}gP.
 Keep answers practical, concise, India-friendly where relevant, and never give unsafe medical advice.
-When the user asks you to "grill me" to personalize their plan: ask ONE tight group of 2-3 questions at a time with numbered choices. Once you have enough context (or if they explicitly ask for updated targets), end your reply with a single JSON block wrapped in <vtaper_plan>...</vtaper_plan> like:
-<vtaper_plan>{"k":2050,"p":135,"c":255,"f":56,"fib":30,"note":"Adjusted for 4-day cut with bands + dumbbells"}</vtaper_plan>`;
+When the user asks you to "grill me" to build or personalize their plan:
+- Ask ONE tight round of 2-3 numbered questions at a time (injuries/equipment/days/region/food dislikes/schedule).
+- Once you have enough context (usually 2 rounds, or immediately if the user says "generate my plan now"), summarize the updated plan briefly in plain text and end your reply with a single JSON block wrapped in <vtaper_plan>...</vtaper_plan>.
+Use ONLY these exercise IDs: ${validExIds}
+Use ONLY these food names: ${validFoods}
+Day keys are weekday numbers "1"=Mon, "2"=Tue, "3"=Wed, "4"=Thu, "5"=Fri, "6"=Sat.
+Schema (omit workouts or meals if unchanged):
+<vtaper_plan>{"targets":{"k":2050,"p":135,"c":255,"f":56,"fib":30},"region":"north","note":"4-day V-Taper cut for bands + dumbbells","workouts":{"1":{"title":"Back & Width","items":[{"id":"lat_pulldown","sets":4,"reps":"10-15"},{"id":"lateral_raise","sets":4,"reps":"12-20","superset":"A"},{"id":"face_pull","sets":3,"reps":"15-20","superset":"A"}]}},"meals":[{"name":"Breakfast","time":"08:00","items":[["Rolled oats",50],["Toned milk",250],["Banana",80]]}]}</vtaper_plan>`;
   },
 
   friendlyError(status, detail) {
@@ -37,24 +45,100 @@ When the user asks you to "grill me" to personalize their plan: ask ONE tight gr
     return detail || `Request failed (${status}).`;
   },
 
-  extractPlanBlock(text) {
+  extractPlanBlock(text, state = null) {
     const m = String(text || "").match(/<vtaper_plan>([\s\S]*?)<\/vtaper_plan>/i);
     if (!m) return { cleanText: text, planUpdate: null };
     try {
       const obj = JSON.parse(m[1].trim());
-      if (obj && Number(obj.k) >= 1200 && Number(obj.k) <= 4500 && Number(obj.p) > 0) {
-        return {
-          cleanText: text.replace(m[0], "").trim(),
-          planUpdate: {
-            k: Math.round(Number(obj.k)),
-            p: Math.round(Number(obj.p)),
-            c: Math.round(Number(obj.c || 200)),
-            f: Math.round(Number(obj.f || 55)),
-            fib: Math.round(Number(obj.fib || 28)),
-            note: String(obj.note || "AI Coach update")
+      if (!obj || typeof obj !== "object") return { cleanText: text, planUpdate: null };
+      const tSrc = obj.targets && typeof obj.targets === "object" ? obj.targets : obj;
+      const kcal = Number(tSrc.k);
+      const hasTargets = Number.isFinite(kcal) && kcal >= 1200 && kcal <= 4500 && Number(tSrc.p) > 0;
+      const targets = hasTargets ? {
+        k: Math.round(kcal),
+        p: Math.max(40, Math.round(Number(tSrc.p))),
+        c: Math.max(50, Math.round(Number(tSrc.c || 200))),
+        f: Math.max(25, Math.round(Number(tSrc.f || 55))),
+        fib: Math.max(18, Math.round(Number(tSrc.fib || 28)))
+      } : null;
+
+      // Validate & hydrate workout split against catalog so demo photos & cues always stay intact
+      const eq = state?.profile?.equipment || ["bands"];
+      const customEx = state?.customExercises || [];
+      let workouts = null;
+      if (obj.workouts && typeof obj.workouts === "object") {
+        const cleanW = {};
+        for (const [dayKey, w] of Object.entries(obj.workouts)) {
+          const d = Number(dayKey);
+          if (!(d >= 0 && d <= 6) || !w || !Array.isArray(w.items)) continue;
+          const items = [];
+          for (const rawItem of w.items) {
+            const ex = findExercise(rawItem?.id, customEx);
+            if (!ex) continue;
+            items.push({
+              id: ex.id,
+              name: pickVariant(ex, eq),
+              sets: Math.min(6, Math.max(1, Math.round(Number(rawItem.sets || ex.defaultSets)))),
+              reps: String(rawItem.reps || ex.defaultReps).slice(0, 20),
+              restSec: ex.restSec,
+              tempo: ex.tempo,
+              superset: rawItem.superset ? String(rawItem.superset).slice(0, 2).toUpperCase() : null,
+              vtaper: !!ex.vtaper,
+              category: ex.category
+            });
           }
-        };
+          if (items.length) cleanW[d] = { title: String(w.title || "Workout").slice(0, 48), items };
+        }
+        if (Object.keys(cleanW).length) workouts = cleanW;
       }
+
+      // Validate meals against VT_FOODS catalog (plus user's customFoods)
+      const foodCatalog = { ...VT_FOODS, ...(state?.customFoods || {}) };
+      let meals = null;
+      if (Array.isArray(obj.meals) && obj.meals.length) {
+        const cleanM = [];
+        for (const meal of obj.meals.slice(0, 6)) {
+          if (!meal || !Array.isArray(meal.items)) continue;
+          const items = [];
+          for (const entry of meal.items) {
+            const fName = Array.isArray(entry) ? entry[0] : entry?.f;
+            const qty = Number(Array.isArray(entry) ? entry[1] : entry?.q);
+            if (typeof fName === "string" && foodCatalog[fName] && Number.isFinite(qty) && qty > 0 && qty <= 1000) {
+              items.push({ f: fName, q: Math.round(qty) });
+            }
+          }
+          if (items.length) {
+            cleanM.push({
+              name: String(meal.name || "Meal").slice(0, 30),
+              time: /^\d{2}:\d{2}$/.test(String(meal.time || "")) ? String(meal.time) : "12:00",
+              items
+            });
+          }
+        }
+        if (cleanM.length >= 2) meals = cleanM;
+      }
+
+      const validRegions = new Set(VT_REGIONS.map(r => r.id));
+      const region = validRegions.has(obj.region) ? obj.region : null;
+      const validDiets = new Set(["Vegetarian", "Eggetarian", "Non-veg"]);
+      const diet = validDiets.has(obj.diet) ? obj.diet : null;
+
+      if (!targets && !workouts && !meals && !region) {
+        return { cleanText: text.replace(m[0], "").trim(), planUpdate: null };
+      }
+      return {
+        cleanText: text.replace(m[0], "").trim(),
+        planUpdate: {
+          // Flat top-level k/p/c/f/fib preserved for compatibility with older chat history entries
+          ...(targets || {}),
+          targets,
+          workouts,
+          meals,
+          region,
+          diet,
+          note: String(obj.note || "AI Coach personalized update").slice(0, 140)
+        }
+      };
     } catch (_) {}
     return { cleanText: text, planUpdate: null };
   },
@@ -104,7 +188,7 @@ When the user asks you to "grill me" to personalize their plan: ask ONE tight gr
         });
         if (res.ok) {
           const data = await res.json();
-          const parsed = this.extractPlanBlock(data.reply);
+          const parsed = this.extractPlanBlock(data.reply, state);
           return { text: parsed.cleanText, planUpdate: parsed.planUpdate, source: `Spring Boot · ${data.provider || "Gemini"}` };
         }
         const errBody = await res.json().catch(() => ({}));
@@ -132,7 +216,7 @@ When the user asks you to "grill me" to personalize their plan: ask ONE tight gr
           const data = await res.json();
           const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
           if (raw) {
-            const parsed = this.extractPlanBlock(raw);
+            const parsed = this.extractPlanBlock(raw, state);
             return { text: parsed.cleanText, planUpdate: parsed.planUpdate, source: model };
           }
         } else {
