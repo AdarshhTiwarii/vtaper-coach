@@ -135,6 +135,9 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+html { scroll-behavior: smooth; scrollbar-width: none; -ms-overflow-style: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+* { scrollbar-width: none; -ms-overflow-style: none; }
 html, body {
   margin: 0;
   padding: 0;
@@ -146,7 +149,7 @@ html, body {
   font: 15px/1.5 var(--font-body);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 h1, h2, h3, h4, .brand-name, .big-num {
@@ -451,13 +454,13 @@ textarea { resize: vertical; line-height: 1.45; }
 /* Swipeable Meals */
 .meal-swipe { position: relative; overflow: hidden; border-top: 1px solid var(--line); }
 .meal-swipe:first-of-type { border-top: 0; }
-.meal-block { padding: 11px 0; background: transparent; transition: transform 0.22s var(--spring); }
+.meal-block { padding: 8px 0; background: transparent; transition: transform 0.22s var(--spring); }
 .meal-top { display: flex; align-items: flex-start; gap: 10px; }
 .meal-title-col { flex: 1; min-width: 0; }
 .meal-title { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14.5px; flex-wrap: wrap; }
 .meal-title.done { color: var(--mute); text-decoration: line-through; }
 .meal-macros { font-size: 12px; color: var(--mute); margin-top: 2px; }
-.meal-items { margin: 8px 0 0 32px; display: flex; flex-direction: column; gap: 6px; }
+.meal-items { margin: 6px 0 0 28px; display: flex; flex-direction: column; gap: 5px; }
 .food-line { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
 .food-line input.check-box { width: 17px; height: 17px; border-radius: 5px; margin: 0; }
 .food-line input.check-box:checked::after { width: 4.5px; height: 8px; border-width: 0 2px 2px 0; }
@@ -465,7 +468,7 @@ textarea { resize: vertical; line-height: 1.45; }
 .food-line-name.done { text-decoration: line-through; color: var(--mute); }
 .qty-pill { width: 66px !important; padding: 4px 6px !important; font-size: 12.5px; text-align: right; min-height: 28px; border-radius: 7px; border-color: transparent; }
 .qty-unit { font-size: 11px; color: var(--mute); width: 16px; }
-.swap-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 5px 0 0 32px; }
+.swap-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px 26px; }
 
 .extra-row {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -505,14 +508,14 @@ textarea { resize: vertical; line-height: 1.45; }
 .set-row.done .set-num { color: var(--acc); }
 .set-input { padding: 5px 7px !important; min-height: 30px; font-size: 12.5px; border-radius: 7px; background: var(--bg-elev) !important; text-align: center; }
 
-/* 2-Pose Illustrated Character Stage (No Stick Figures!) */
+/* Real 2-Frame Start <-> Peak Human Exercise Demo Stage */
 .pose-stage {
   position: relative;
   width: 100%;
   aspect-ratio: 4 / 3;
   border-radius: 14px;
   overflow: hidden;
-  background: #eef3f1;
+  background: #0e1312;
   border: 1px solid var(--line);
   margin-bottom: 10px;
 }
@@ -522,32 +525,25 @@ textarea { resize: vertical; line-height: 1.45; }
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 1.2s ease-in-out, filter 1.2s ease-in-out;
+  transition: opacity 0.35s ease;
 }
-.pose-stage.playing .pose-img-main { animation: realRepMotion 2.6s ease-in-out infinite; }
-@keyframes realRepMotion {
-  0%, 100% { transform: scale(1) translateY(0px); filter: brightness(1); }
-  48% { transform: scale(1.045) translateY(4px); filter: brightness(1.05) contrast(1.04); }
-}
-.pose-stage.playing .pose-pulse-overlay {
-  animation: muscleGlow 2.6s ease-in-out infinite;
-}
-.pose-pulse-overlay {
-  position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(circle at 50% 44%, rgba(16, 185, 129, 0.24), transparent 55%);
-  opacity: 0;
-}
-@keyframes muscleGlow { 0%, 100% { opacity: 0.08; } 48% { opacity: 0.72; } }
+.pose-stage .pose-frame-0 { opacity: 1; z-index: 1; }
+.pose-stage .pose-frame-1 { opacity: 0; z-index: 2; }
+.pose-stage.show-peak .pose-frame-1 { opacity: 1; }
 .pose-phase-pill {
-  position: absolute; bottom: 10px; left: 10px;
-  background: rgba(12, 24, 20, 0.78); color: #fff;
-  padding: 4px 10px; border-radius: 99px; font-size: 11px; font-weight: 700; backdrop-filter: blur(6px);
+  position: absolute; bottom: 10px; left: 10px; z-index: 4;
+  background: rgba(12, 20, 18, 0.84); color: #fff;
+  padding: 4px 10px; border-radius: 99px; font-size: 11.5px; font-weight: 700; backdrop-filter: blur(6px);
+}
+.pose-controls {
+  position: absolute; bottom: 10px; right: 10px; z-index: 4;
+  display: flex; gap: 4px;
 }
 .pose-toggle-btn {
-  position: absolute; bottom: 10px; right: 10px;
-  min-height: 28px; padding: 3px 10px; border-radius: 99px; border: 0;
-  background: rgba(255, 255, 255, 0.9); color: #11211c; font-size: 11px; font-weight: 700;
+  min-height: 28px; padding: 3px 9px; border-radius: 99px; border: 0;
+  background: rgba(255, 255, 255, 0.92); color: #11211c; font-size: 11px; font-weight: 700;
 }
+.pose-toggle-btn.active { background: var(--acc); color: var(--acc-ink); }
 
 /* Active Workout Full-Screen Mode */
 .active-workout-root {
@@ -776,6 +772,7 @@ details p { font-size: 13.5px; color: var(--ink-2); margin: 8px 0 2px; }
     max-width: 1380px;
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
+    width: 100%;
     grid-template-rows: auto auto auto 1fr;
     column-gap: 24px;
     padding: 0 28px 40px 20px;
@@ -815,24 +812,24 @@ details p { font-size: 13.5px; color: var(--ink-2); margin: 8px 0 2px; }
     min-width: 0;
   }
 
-  /* Bottom Nav transforms cleanly into a sticky Left Sidebar Rail */
+  /* Bottom Nav transforms cleanly into a FIXED Left Sidebar Rail */
   .bottom-nav {
-    grid-column: 1;
-    grid-row: 1 / span 4;
-    position: sticky;
+    position: fixed;
     top: 20px;
-    left: auto; right: auto; bottom: auto;
-    align-self: start;
-    max-width: none;
-    width: 100%;
-    height: calc(100dvh - 40px);
-    margin: 20px 0 0;
-    padding: 18px 12px 90px;
+    left: max(20px, calc(50% - 690px + 20px));
+    bottom: 20px;
+    right: auto;
+    width: 240px;
+    max-width: 240px;
+    height: auto;
+    margin: 0;
+    padding: 18px 12px 92px;
     border-radius: var(--radius-lg);
     border: 1px solid var(--card-border);
     box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
+    z-index: 30;
   }
   .bottom-nav::before {
     content: "V-Taper";
@@ -864,17 +861,24 @@ details p { font-size: 13.5px; color: var(--ink-2); margin: 8px 0 2px; }
   .nav-btn:hover { background: var(--bg-subtle); color: var(--ink); }
   .nav-btn.on { background: var(--acc-soft); color: var(--acc); }
 
-  /* AI Coach button docks neatly inside the sidebar footer — never overlaps inputs! */
+  /* AI Coach button locked neatly inside the FIXED sidebar footer */
   .coach-fab {
-    left: max(36px, calc(50% - 670px + 20px));
+    position: fixed;
+    left: max(34px, calc(50% - 690px + 34px));
     right: auto;
-    bottom: 38px;
+    bottom: 36px;
     width: 212px;
     justify-content: center;
     animation: none;
     z-index: 34;
   }
   .coach-fab:hover { transform: translateY(-2px); }
+
+  .desk-sticky {
+    position: sticky;
+    top: 86px;
+    align-self: start;
+  }
 
   .rest-bar {
     left: calc(50% + 120px);
@@ -909,7 +913,7 @@ details p { font-size: 13.5px; color: var(--ink-2); margin: 8px 0 2px; }
   }
 
   .ex-lib-grid { grid-template-columns: repeat(2, 1fr); }
-  .log-grid { grid-template-columns: repeat(4, 1fr); }
+  .log-grid { grid-template-columns: repeat(2, 1fr); }
   .hero-main { gap: 22px; }
   .kcal-ring, .kcal-ring svg { width: 112px; height: 112px; }
 }

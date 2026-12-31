@@ -105,7 +105,7 @@ const VT_ALLERGIES = [
 const VT_EXERCISES = [
   {
     id: "lat_pulldown", name: "Lat Pulldown", category: "Back", vtaper: true,
-    muscle: "Lats, upper back, biceps", img: "assets/lat_pulldown.webp",
+    muscle: "Lats, upper back, biceps", img: "assets/lat_pulldown.webp", demoFrames: ["assets/demos/lat_pulldown_0.webp", "assets/demos/lat_pulldown_1.webp"],
     tempo: "2-1-3", defaultSets: 4, defaultReps: "10-15", restSec: 90,
     homeAlt: "Band Lat Pulldown", gymAlt: "Cable Lat Pulldown",
     variants: { gym: "Cable Lat Pulldown", pullup: "Pull-ups (Band-Assisted)", bands: "Band Lat Pulldown", dumbbells: "DB Pullover (Lat Focus)", bodyweight: "Doorway Towel Pulldown" },
@@ -114,7 +114,7 @@ const VT_EXERCISES = [
   },
   {
     id: "lateral_raise", name: "Lateral Raise", category: "Shoulders", vtaper: true,
-    muscle: "Side deltoids (width)", img: "assets/lateral_raise.webp",
+    muscle: "Side deltoids (width)", img: "assets/lateral_raise.webp", demoFrames: ["assets/demos/lateral_raise_0.webp", "assets/demos/lateral_raise_1.webp"],
     tempo: "2-1-3", defaultSets: 4, defaultReps: "12-20", restSec: 60,
     homeAlt: "Band Lateral Raise", gymAlt: "Cable Lateral Raise",
     variants: { dumbbells: "DB Lateral Raise", gym: "Cable Lateral Raise", bands: "Band Lateral Raise", pullup: "Backpack Lateral Raise", bodyweight: "Backpack Lateral Raise" },
@@ -123,7 +123,7 @@ const VT_EXERCISES = [
   },
   {
     id: "seated_row", name: "Seated Row", category: "Back", vtaper: true,
-    muscle: "Mid back, rhomboids, lats", img: "assets/seated_row.webp",
+    muscle: "Mid back, rhomboids, lats", img: "assets/seated_row.webp", demoFrames: ["assets/demos/seated_row_0.webp", "assets/demos/seated_row_1.webp"],
     tempo: "2-1-2", defaultSets: 3, defaultReps: "12-15", restSec: 75,
     homeAlt: "Band Seated Row", gymAlt: "Cable Seated Row",
     variants: { gym: "Cable Seated Row", bands: "Band Seated Row", dumbbells: "Single-Arm DB Row", pullup: "Inverted Towel Row", bodyweight: "Backpack Row" },
@@ -132,7 +132,7 @@ const VT_EXERCISES = [
   },
   {
     id: "pushup", name: "Push-up", category: "Chest", vtaper: true,
-    muscle: "Chest, front delts, triceps", img: "assets/pushup.webp",
+    muscle: "Chest, front delts, triceps", img: "assets/pushup.webp", demoFrames: ["assets/demos/pushup_0.webp", "assets/demos/pushup_1.webp"],
     tempo: "3-1-1", defaultSets: 4, defaultReps: "8-15", restSec: 75,
     homeAlt: "Push-up (tempo)", gymAlt: "DB Bench Press",
     variants: { gym: "DB Bench Press", dumbbells: "DB Floor Press", bands: "Band Push-up", pullup: "Tempo Push-up", bodyweight: "Push-up (incline to scale)" },
@@ -141,7 +141,7 @@ const VT_EXERCISES = [
   },
   {
     id: "face_pull", name: "Face Pull", category: "Shoulders", vtaper: true,
-    muscle: "Rear delts, rotator cuff", img: "assets/face_pull.webp",
+    muscle: "Rear delts, rotator cuff", img: "assets/face_pull.webp", demoFrames: ["assets/demos/face_pull_0.webp", "assets/demos/face_pull_1.webp"],
     tempo: "2-2-2", defaultSets: 3, defaultReps: "15-20", restSec: 60,
     homeAlt: "Band Face Pull", gymAlt: "Cable Face Pull",
     variants: { gym: "Cable Face Pull", bands: "Band Face Pull", dumbbells: "Prone Rear Delt Fly", pullup: "Prone Y-T Raise", bodyweight: "Prone Y-Raise" },
@@ -150,7 +150,7 @@ const VT_EXERCISES = [
   },
   {
     id: "squat", name: "Squat", category: "Legs", vtaper: false,
-    muscle: "Quads, glutes, core", img: "assets/squat.webp",
+    muscle: "Quads, glutes, core", img: "assets/squat.webp", demoFrames: ["assets/demos/squat_0.webp", "assets/demos/squat_1.webp"],
     tempo: "3-1-1", defaultSets: 4, defaultReps: "12-16", restSec: 90,
     homeAlt: "Band Front Squat", gymAlt: "Goblet / Barbell Squat",
     variants: { gym: "Goblet / Barbell Squat", dumbbells: "Goblet Squat", bands: "Band Front Squat", pullup: "Tempo Squat", bodyweight: "Bodyweight Tempo Squat" },
@@ -159,7 +159,7 @@ const VT_EXERCISES = [
   },
   {
     id: "overhead_press", name: "Overhead Press", category: "Shoulders", vtaper: true,
-    muscle: "Delts, triceps", img: null,
+    muscle: "Delts, triceps", img: null, demoFrames: ["assets/demos/overhead_press_0.webp", "assets/demos/overhead_press_1.webp"],
     tempo: "2-0-2", defaultSets: 3, defaultReps: "10-15", restSec: 75,
     homeAlt: "Band Overhead Press", gymAlt: "DB Shoulder Press",
     variants: { dumbbells: "DB Overhead Press", gym: "Machine / DB Press", bands: "Band Overhead Press", pullup: "Pike Push-up", bodyweight: "Pike Push-up" },
@@ -168,7 +168,7 @@ const VT_EXERCISES = [
   },
   {
     id: "rdl", name: "Romanian Deadlift", category: "Legs", vtaper: false,
-    muscle: "Hamstrings, glutes", img: null,
+    muscle: "Hamstrings, glutes", img: null, demoFrames: ["assets/demos/rdl_0.webp", "assets/demos/rdl_1.webp"],
     tempo: "3-1-1", defaultSets: 3, defaultReps: "12-15", restSec: 75,
     homeAlt: "Band RDL", gymAlt: "Dumbbell RDL",
     variants: { dumbbells: "Dumbbell RDL", gym: "Barbell / DB RDL", bands: "Band RDL", pullup: "Single-Leg Hinge", bodyweight: "Single-Leg Hip Hinge" },
@@ -177,7 +177,7 @@ const VT_EXERCISES = [
   },
   {
     id: "lunge", name: "Reverse Lunge", category: "Legs", vtaper: false,
-    muscle: "Quads, glutes", img: null,
+    muscle: "Quads, glutes", img: null, demoFrames: ["assets/demos/lunge_0.webp", "assets/demos/lunge_1.webp"],
     tempo: "2-1-1", defaultSets: 3, defaultReps: "10 each", restSec: 60,
     homeAlt: "Reverse Lunge", gymAlt: "DB Reverse Lunge",
     variants: { dumbbells: "DB Reverse Lunge", gym: "DB Reverse Lunge", bands: "Reverse Lunge", pullup: "Reverse Lunge", bodyweight: "Reverse Lunge" },
@@ -186,7 +186,7 @@ const VT_EXERCISES = [
   },
   {
     id: "curl", name: "Bicep Curl", category: "Back", vtaper: false,
-    muscle: "Biceps, forearms", img: null,
+    muscle: "Biceps, forearms", img: null, demoFrames: ["assets/demos/curl_0.webp", "assets/demos/curl_1.webp"],
     tempo: "2-1-3", defaultSets: 3, defaultReps: "12-15", restSec: 60,
     homeAlt: "Band Curl", gymAlt: "DB / Cable Curl",
     variants: { dumbbells: "Dumbbell Curl", gym: "Cable / DB Curl", bands: "Band Bicep Curl", pullup: "Chin-up Hold", bodyweight: "Backpack Curl" },
@@ -195,7 +195,7 @@ const VT_EXERCISES = [
   },
   {
     id: "pushdown", name: "Tricep Pushdown", category: "Chest", vtaper: false,
-    muscle: "Triceps", img: null,
+    muscle: "Triceps", img: null, demoFrames: ["assets/demos/pushdown_0.webp", "assets/demos/pushdown_1.webp"],
     tempo: "2-1-2", defaultSets: 3, defaultReps: "12-15", restSec: 60,
     homeAlt: "Band Pushdown", gymAlt: "Cable Pushdown",
     variants: { gym: "Cable Pushdown", bands: "Band Pushdown", dumbbells: "DB Overhead Ext.", pullup: "Bench Dip", bodyweight: "Diamond Push-up" },
@@ -204,7 +204,7 @@ const VT_EXERCISES = [
   },
   {
     id: "plank", name: "Core Plank", category: "Core", vtaper: false,
-    muscle: "Deep abs, obliques", img: null,
+    muscle: "Deep abs, obliques", img: null, demoFrames: ["assets/demos/plank_0.webp", "assets/demos/plank_1.webp"],
     tempo: "Hold", defaultSets: 3, defaultReps: "35-45 s", restSec: 45,
     homeAlt: "Forearm Plank", gymAlt: "Hanging Knee Raise",
     variants: { gym: "Forearm Plank", dumbbells: "Forearm Plank", bands: "Forearm Plank", pullup: "Hanging Knee Raise", bodyweight: "Forearm Plank" },
@@ -213,7 +213,7 @@ const VT_EXERCISES = [
   },
   {
     id: "dead_bug", name: "Dead Bug", category: "Core", vtaper: false,
-    muscle: "Lower abs, spine control", img: null,
+    muscle: "Lower abs, spine control", img: null, demoFrames: ["assets/demos/dead_bug_0.webp", "assets/demos/dead_bug_1.webp"],
     tempo: "Slow", defaultSets: 3, defaultReps: "10 each", restSec: 45,
     homeAlt: "Dead Bug", gymAlt: "Dead Bug",
     variants: { gym: "Dead Bug", dumbbells: "Dead Bug", bands: "Dead Bug", pullup: "Dead Bug", bodyweight: "Dead Bug" },
@@ -222,7 +222,7 @@ const VT_EXERCISES = [
   },
   {
     id: "brisk_walk", name: "Brisk Walk / Zone 2", category: "Cardio", vtaper: false,
-    muscle: "Heart, recovery, fat loss", img: null,
+    muscle: "Heart, recovery, fat loss", img: null, demoFrames: ["assets/demos/brisk_walk_0.webp", "assets/demos/brisk_walk_1.webp"],
     tempo: "Steady", defaultSets: 1, defaultReps: "35 min", restSec: 0,
     homeAlt: "Brisk Outdoor Walk", gymAlt: "Incline Treadmill Walk",
     variants: { gym: "Incline Treadmill Walk", dumbbells: "Brisk Walk", bands: "Brisk Walk", pullup: "Brisk Walk", bodyweight: "Brisk Walk" },

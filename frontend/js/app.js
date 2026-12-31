@@ -37,6 +37,10 @@ let restTimer = null, restRem = 0, restTot = 90, wakeLock = null;
 let toastTimer = null, saveWarn = "";
 let compareSlider = 50;
 let dismissedReminderKey = null;
+let expandedSwaps = new Set();
+let poseTimer = null;
+let posePlaying = true;
+let poseFrame = 0;
 
 // ---------- IndexedDB ----------
 const openDB = () => new Promise((ok, no) => {
@@ -298,7 +302,7 @@ function renderToday() {
         <div class="meal-top">
           <input type="checkbox" class="check-box" data-meal-check="${i}" ${whole ? "checked" : ""} aria-label="Mark ${esc(m.name)} eaten">
           <div class="meal-title-col">
-            <div class="meal-title ${whole ? "done" : ""}"><span>${esc(m.name)}</span><span class="mute" style="font-size:11.5px">${esc(m.time || "")}</span></div>
+            <div class="meal-title ${whole ? "done" : ""}" style="justify-content:space-between"><span>${esc(m.name)} <span class="mute" style="font-size:11.5px;font-weight:500">${esc(m.time || "")}</span></span><button class="chip-btn" style="min-height:22px;padding:2px 7px;font-size:10.5px" data-action="toggle-meal-swaps" data-idx="${i}">${expandedSwaps.has(i) ? "Hide" : "⇄ Swap"}</button></div>
             <div class="meal-macros tnum">${Math.round(mt[0])} kcal · P ${Math.round(mt[1])}g · C ${Math.round(mt[2])}g · F ${Math.round(mt[3])}g</div>
           </div>
         </div>
@@ -311,7 +315,7 @@ function renderToday() {
             <span class="food-line-name ${iDone ? "done" : ""}">${esc(fn)}</span>
             <input type="number" step="any" min="0" inputmode="decimal" class="qty-pill tnum" data-day-qty="${i}-${j}" value="${q}">
             <span class="qty-unit">${unit}</span>
-          </div>${sw.length ? `<div class="swap-chips">${sw.slice(0, 2).map(x => `<button class="chip-btn" data-action="swap-food" data-key="${i}-${j}" data-food="${esc(x)}">⇄ ${esc(x)}</button>`).join("")}${swapped ? `<button class="chip-btn" data-action="swap-food" data-key="${i}-${j}" data-food="">↺ Reset</button>` : ""}</div>` : ""}</div>`;
+          </div>${(expandedSwaps.has(i) || swapped) && sw.length ? `<div class="swap-chips">${sw.slice(0, 2).map(x => `<button class="chip-btn" data-action="swap-food" data-key="${i}-${j}" data-food="${esc(x)}">⇄ ${esc(x)}</button>`).join("")}${swapped ? `<button class="chip-btn" data-action="swap-food" data-key="${i}-${j}" data-food="">↺ Reset</button>` : ""}</div>` : ""}</div>`;
         }).join("")}</div>
       </div>
     </div>`;
@@ -371,6 +375,16 @@ function renderToday() {
         </div>
         <div class="fast-bar"><i style="width:${fPct}%"></i></div>
       </section>
+      <section class="card">
+        <h2>Daily Log <small style="display:inline;font-weight:500">· autosaves</small></h2>
+        <div class="log-grid" style="margin-top:8px">
+          <div class="log-field"><label>Weight (${S.units === "imperial" ? "lb" : "kg"}) ${lastKg ? `<span>${lastKg.value}</span>` : ""}</label><input type="number" step="0.1" inputmode="decimal" data-log="kg" placeholder="${lastKg?.value || "75"}" value="${esc(rec.kg)}"></div>
+          <div class="log-field"><label>Waist (cm) ${lastWaist ? `<span>${lastWaist.value}</span>` : ""}</label><input type="number" step="0.1" inputmode="decimal" data-log="waist" placeholder="${lastWaist?.value || "84"}" value="${esc(rec.waist)}"></div>
+          <div class="log-field"><label>Steps</label><div class="log-field-row"><input id="logSteps" type="number" inputmode="numeric" data-log="steps" placeholder="8000" value="${esc(rec.steps)}"><button class="log-step-btn" data-action="bump-steps" data-delta="500">+500</button></div></div>
+          <div class="log-field"><label>Sleep (h)</label><input type="number" step="0.1" inputmode="decimal" data-log="sleep" placeholder="7.5" value="${esc(rec.sleep)}"></div>
+        </div>
+        <div class="field" style="margin-bottom:0"><input type="text" data-log="note" placeholder="Quick note (energy, soreness, cheat meal…)" value="${esc(rec.note)}"></div>
+      </section>
     </div>
 
     <div class="desk-col">
@@ -384,19 +398,6 @@ function renderToday() {
         </div>
         ${mealsHtml}
         ${rec.extras.length ? `<div style="margin-top:8px"><small style="font-weight:700;text-transform:uppercase">Extras</small>${rec.extras.map((ex, idx) => `<div class="extra-row"><div><strong>${esc(ex.name)}</strong><small class="tnum"> · ${Math.round(ex.kcal)} kcal · P ${Math.round(ex.p)}g</small></div><button class="icon-btn icon-btn-sm" data-action="del-extra" data-idx="${idx}">✕</button></div>`).join("")}</div>` : ""}
-      </section>
-    </div>
-
-    <div class="desk-span-2">
-      <section class="card">
-        <h2>Daily Log <small style="display:inline;font-weight:500">· autosaves</small></h2>
-        <div class="log-grid" style="margin-top:8px">
-          <div class="log-field"><label>Weight (${S.units === "imperial" ? "lb" : "kg"}) ${lastKg ? `<span>${lastKg.value}</span>` : ""}</label><input type="number" step="0.1" inputmode="decimal" data-log="kg" placeholder="${lastKg?.value || "75"}" value="${esc(rec.kg)}"></div>
-          <div class="log-field"><label>Waist (cm) ${lastWaist ? `<span>${lastWaist.value}</span>` : ""}</label><input type="number" step="0.1" inputmode="decimal" data-log="waist" placeholder="${lastWaist?.value || "84"}" value="${esc(rec.waist)}"></div>
-          <div class="log-field"><label>Steps</label><div class="log-field-row"><input id="logSteps" type="number" inputmode="numeric" data-log="steps" placeholder="8000" value="${esc(rec.steps)}"><button class="log-step-btn" data-action="bump-steps" data-delta="500">+500</button></div></div>
-          <div class="log-field"><label>Sleep (h)</label><input type="number" step="0.1" inputmode="decimal" data-log="sleep" placeholder="7.5" value="${esc(rec.sleep)}"></div>
-        </div>
-        <div class="field" style="margin-bottom:0"><input type="text" data-log="note" placeholder="Quick note (energy, soreness, cheat meal…)" value="${esc(rec.note)}"></div>
       </section>
     </div>
   </div>`;
@@ -425,7 +426,7 @@ function renderWorkoutCards(rec, w, wk, compact = false) {
 
     return `<div class="exercise-block">
       <div class="ex-top">
-        ${info?.img ? `<img src="${info.img}" alt="${esc(displayName)}" class="ex-thumb" loading="lazy">` : ""}
+        ${(info?.demoFrames?.[0] || info?.img) ? `<img src="${info.demoFrames?.[0] || info.img}" alt="${esc(displayName)}" class="ex-thumb" loading="lazy">` : ""}
         <div class="ex-info">
           <div class="ex-name">
             ${ex.vtaper ? `<span class="badge badge-amber">★ V-Taper</span>` : ""}
@@ -479,12 +480,12 @@ function renderWorkoutTab() {
       </section>
     </div>
 
-    <div class="desk-col">
+    <div class="desk-col desk-sticky">
       <section class="card">
-        <div class="card-head"><h2>Exercise Visual Library</h2><span class="mute">2-pose motion cues</span></div>
+        <div class="card-head"><h2>Exercise Visual Library</h2><span class="mute">Real 2-pose form demos</span></div>
         <div class="ex-lib-grid">
-          ${[...VT_EXERCISES.slice(0, 6), ...(S.customExercises || [])].map(ex => `<button class="ex-lib-card" data-action="open-guide" data-ex="${ex.id}">
-            ${ex.img ? `<img src="${ex.img}" alt="${esc(ex.name)}" class="ex-lib-img" loading="lazy">` : `<div class="ex-lib-placeholder">${esc(ex.name[0])}</div>`}
+          ${[...VT_EXERCISES.slice(0, 8), ...(S.customExercises || [])].map(ex => `<button class="ex-lib-card" data-action="open-guide" data-ex="${ex.id}">
+            ${(ex.demoFrames?.[0] || ex.img) ? `<img src="${ex.demoFrames?.[0] || ex.img}" alt="${esc(ex.name)}" class="ex-lib-img" loading="lazy">` : `<div class="ex-lib-placeholder">${esc(ex.name[0])}</div>`}
             <div class="ex-lib-body"><strong>${ex.vtaper ? "★ " : ""}${esc(ex.name)}</strong><small>${esc(ex.muscle)}</small></div>
           </button>`).join("")}
         </div>
@@ -735,19 +736,50 @@ function draw() {
 
 // ---------- Modals ----------
 const openModal = html => { $("#modalSheet").innerHTML = html; $("#modalRoot").hidden = false; };
-const closeModal = () => { $("#modalRoot").hidden = true; $("#modalSheet").innerHTML = ""; };
+const closeModal = () => { clearInterval(poseTimer); poseTimer = null; $("#modalRoot").hidden = true; $("#modalSheet").innerHTML = ""; };
 
+function updatePoseUI() {
+  const st = $("#poseStage"), pill = $("#posePhase"), b0 = $("#poseBtn0"), b1 = $("#poseBtn1"), bp = $("#poseBtnPlay");
+  if (!st) return;
+  st.classList.toggle("show-peak", poseFrame === 1);
+  if (pill) pill.textContent = poseFrame === 0 ? "1 / 2 · Start Position" : "2 / 2 · Peak / Bottom";
+  if (b0) b0.classList.toggle("active", !posePlaying && poseFrame === 0);
+  if (b1) b1.classList.toggle("active", !posePlaying && poseFrame === 1);
+  if (bp) bp.textContent = posePlaying ? "Pause" : "Play";
+}
+function startPoseLoop() {
+  clearInterval(poseTimer);
+  posePlaying = true;
+  poseTimer = setInterval(() => { poseFrame = poseFrame === 0 ? 1 : 0; updatePoseUI(); }, 1150);
+  updatePoseUI();
+}
 function openFormGuide(exId, label) {
   const ex = findExercise(exId, S.customExercises); if (!ex) return;
   const title = label || ex.name;
   const yt = `https://www.youtube.com/results?search_query=${encodeURIComponent(title + " proper form")}`;
+  const f = ex.demoFrames;
+  poseFrame = 0; posePlaying = true;
+  const stageHtml = f && f.length === 2
+    ? `<div class="pose-stage" id="poseStage">
+        <img src="${f[0]}" alt="${esc(title)} start position" class="pose-frame-0">
+        <img src="${f[1]}" alt="${esc(title)} peak position" class="pose-frame-1">
+        <span class="pose-phase-pill" id="posePhase">1 / 2 · Start Position</span>
+        <div class="pose-controls">
+          <button class="pose-toggle-btn" id="poseBtn0" data-action="pose-frame" data-frame="0">Start</button>
+          <button class="pose-toggle-btn" id="poseBtn1" data-action="pose-frame" data-frame="1">Peak</button>
+          <button class="pose-toggle-btn" id="poseBtnPlay" data-action="toggle-pose">Pause</button>
+        </div>
+      </div>`
+    : (ex.img ? `<div class="pose-stage"><img src="${ex.img}" alt="${esc(title)}" class="pose-frame-0"></div>` : "");
+
   openModal(`
     <div class="modal-head"><div><h2>${ex.vtaper ? "★ " : ""}${esc(title)}</h2><span class="card-head-sub">${esc(ex.category)} · ${esc(ex.muscle)} · Tempo ${esc(ex.tempo || "2-1-2")}</span></div><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div>
-    ${ex.img ? `<div class="pose-stage playing" id="poseStage"><img src="${ex.img}" alt="${esc(title)}" class="pose-img-main"><div class="pose-pulse-overlay"></div><span class="pose-phase-pill" id="posePhase">Animated Rep · Target Highlighted</span><button class="pose-toggle-btn" data-action="toggle-pose">Pause</button></div>` : ""}
+    ${stageHtml}
     <h3>Form Cues</h3><ul class="cue-list">${(ex.cues || ["Keep controlled tempo and full range of motion."]).map(c => `<li>${esc(c)}</li>`).join("")}</ul>
     ${ex.mistakes ? `<div class="banner banner-warn" style="margin:8px 0"><strong>Avoid:</strong> ${esc(ex.mistakes)}</div>` : ""}
     ${ex.breath ? `<div class="banner banner-info" style="margin:8px 0"><strong>Breathing:</strong> ${esc(ex.breath)}</div>` : ""}
     <a href="${yt}" target="_blank" rel="noopener"><button class="btn-soft btn-block" style="margin-top:10px">Watch live video demos on YouTube ↗</button></a>`);
+  if (f && f.length === 2) startPoseLoop();
 }
 
 function openCoachModal() {
@@ -960,10 +992,18 @@ document.addEventListener("click", async e => {
   if (act === "set-range") { progressRange = Number(btn.dataset.range); draw(); return; }
   if (act === "open-guide") return openFormGuide(btn.dataset.ex, btn.dataset.label);
   if (act === "toggle-pose") {
-    const st = $("#poseStage"), playing = st.classList.toggle("playing");
-    btn.textContent = playing ? "Pause" : "Play";
-    $("#posePhase").textContent = playing ? "Animated Rep · Target Highlighted" : "Paused";
+    if (posePlaying) { clearInterval(poseTimer); poseTimer = null; posePlaying = false; updatePoseUI(); }
+    else { startPoseLoop(); }
     return;
+  }
+  if (act === "pose-frame") {
+    clearInterval(poseTimer); poseTimer = null; posePlaying = false; poseFrame = Number(btn.dataset.frame); updatePoseUI();
+    return;
+  }
+  if (act === "toggle-meal-swaps") {
+    const idx = Number(btn.dataset.idx);
+    if (expandedSwaps.has(idx)) expandedSwaps.delete(idx); else expandedSwaps.add(idx);
+    draw(); return;
   }
   if (act === "open-coach") return openCoachModal();
   if (act === "open-lens") return openLensModal();

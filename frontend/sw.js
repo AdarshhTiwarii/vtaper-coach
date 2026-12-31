@@ -1,4 +1,4 @@
-const CACHE_NAME = "vtaper-v3-shell-2";
+const CACHE_NAME = "vtaper-v3-shell-4";
 const SHELL_ASSETS = [
   "./",
   "index.html",
@@ -18,7 +18,35 @@ const SHELL_ASSETS = [
   "assets/pushup.webp",
   "assets/seated_row.webp",
   "assets/squat.webp",
-  "assets/face_pull.webp"
+  "assets/face_pull.webp",
+  "assets/demos/brisk_walk_0.webp",
+  "assets/demos/brisk_walk_1.webp",
+  "assets/demos/curl_0.webp",
+  "assets/demos/curl_1.webp",
+  "assets/demos/dead_bug_0.webp",
+  "assets/demos/dead_bug_1.webp",
+  "assets/demos/face_pull_0.webp",
+  "assets/demos/face_pull_1.webp",
+  "assets/demos/lat_pulldown_0.webp",
+  "assets/demos/lat_pulldown_1.webp",
+  "assets/demos/lateral_raise_0.webp",
+  "assets/demos/lateral_raise_1.webp",
+  "assets/demos/lunge_0.webp",
+  "assets/demos/lunge_1.webp",
+  "assets/demos/overhead_press_0.webp",
+  "assets/demos/overhead_press_1.webp",
+  "assets/demos/plank_0.webp",
+  "assets/demos/plank_1.webp",
+  "assets/demos/pushdown_0.webp",
+  "assets/demos/pushdown_1.webp",
+  "assets/demos/pushup_0.webp",
+  "assets/demos/pushup_1.webp",
+  "assets/demos/rdl_0.webp",
+  "assets/demos/rdl_1.webp",
+  "assets/demos/seated_row_0.webp",
+  "assets/demos/seated_row_1.webp",
+  "assets/demos/squat_0.webp",
+  "assets/demos/squat_1.webp"
 ];
 
 self.addEventListener("install", e => {
