@@ -11,5 +11,5 @@ RUN addgroup -S vtaper && adduser -S vtaper -G vtaper
 COPY --from=build /app/target/*.jar app.jar
 USER vtaper
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://localhost:8080/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=3s CMD sh -c 'wget -qO- "http://localhost:${PORT:-8080}/api/health" || exit 1'
 ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]
