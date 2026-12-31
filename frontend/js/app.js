@@ -41,6 +41,7 @@ let expandedSwaps = new Set();
 let poseTimer = null;
 let posePlaying = true;
 let poseFrame = 0;
+let pendingLensItems = null;
 
 // ---------- IndexedDB ----------
 const openDB = () => new Promise((ok, no) => {
@@ -657,12 +658,19 @@ function renderMeTab() {
         <div class="theme-grid" style="margin-top:8px">${VT_THEMES.map(th => `<button class="theme-card ${S.theme === th.id ? "active" : ""}" data-action="set-theme" data-theme="${th.id}"><span class="theme-swatch" style="background:${th.swatch}"></span><div><strong>${th.name}</strong><small>${th.sub}</small></div></button>`).join("")}</div>
       </section>
 
-      <section class="card">
-        <h2>AI Coach Personality &amp; Free API</h2>
+      <section class="card" id="aiSettingsCard">
+        <div class="card-head">
+          <h2>AI Coach &amp; Gemini API</h2>
+          <span class="badge ${VT_AI.getMode(S).id === "offline" ? "badge-mute" : "badge-acc"}" id="aiModeBadge">${esc(VT_AI.getMode(S).label)}</span>
+        </div>
         <div class="eat-list" style="margin:8px 0">${VT_COACH_STYLES.map(c => `<button class="theme-card ${P.coachStyle === c.id ? "active" : ""}" data-action="set-coach-style" data-val="${c.id}"><span style="font-size:19px">${c.icon}</span><div><strong>${esc(c.name)}</strong><small>${esc(c.sub)}</small></div></button>`).join("")}</div>
-        <div class="field"><label class="field-label">Spring Boot Backend URL (optional)</label><input id="cfgBackend" type="url" placeholder="https://your-api.onrender.com or http://localhost:8080" value="${esc(cfg.backendUrl || "")}"></div>
-        <div class="field"><label class="field-label">BYO Free Gemini API Key (browser-only)</label><input id="cfgGemini" type="password" placeholder="AIza… (from aistudio.google.com, free tier)" value="${esc(cfg.geminiKey || "")}"><span class="field-hint">Stored ONLY on your device. Unlocks live AI Coach grilling &amp; Photo Food Lens even without a backend!</span></div>
-        <div class="row" style="margin:0"><button class="btn-primary btn-sm" data-action="save-ai-cfg">Save AI config</button><button class="btn-soft btn-sm" data-action="open-coach">Open AI Coach</button></div>
+        <div class="two-col">
+          <div class="field" style="margin:0"><label class="field-label">Gemini Model</label><select id="cfgModel"><option value="gemini-2.5-flash" ${(cfg.model || "gemini-2.5-flash") === "gemini-2.5-flash" ? "selected" : ""}>gemini-2.5-flash (Best)</option><option value="gemini-2.5-flash-lite" ${cfg.model === "gemini-2.5-flash-lite" ? "selected" : ""}>gemini-2.5-flash-lite (Fast)</option></select></div>
+          <div class="field" style="margin:0"><label class="field-label">Spring Boot URL (optional)</label><input id="cfgBackend" type="url" placeholder="https://api.example.com" value="${esc(cfg.backendUrl || "")}"></div>
+        </div>
+        <div class="field"><label class="field-label">Free Google AI Studio Key (browser-only) · <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get free key ↗</a></label><input id="cfgGemini" type="password" placeholder="AIza… (never uploaded to GitHub or any server)" value="${esc(cfg.geminiKey || "")}"><span class="field-hint">Stored only in this browser's IndexedDB. Leave blank if using your Spring Boot backend.</span></div>
+        <div class="row row-wrap" style="margin:0"><button class="btn-primary btn-sm" data-action="save-ai-cfg">Save AI config</button><button class="btn-soft btn-sm" data-action="test-ai">Test connection</button><button class="btn-sm" data-action="open-coach">Open AI Coach</button></div>
+        <div id="aiTestStatus" style="margin-top:8px"></div>
       </section>
     </div>
 
@@ -788,15 +796,24 @@ function openFormGuide(exId, label) {
   if (f && f.length === 2) startPoseLoop();
 }
 
+function renderChatBubbles(msgs) {
+  return msgs.map((m, idx) => {
+    const applyBtn = m.planUpdate
+      ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line)"><small class="tnum" style="display:block;margin-bottom:6px"><b>Suggested Targets:</b> ${m.planUpdate.k} kcal · P ${m.planUpdate.p}g · C ${m.planUpdate.c}g · F ${m.planUpdate.f}g</small><button class="btn-primary btn-sm" data-action="apply-ai-plan" data-idx="${idx}">Apply Targets to App ✓</button></div>`
+      : "";
+    const srcTag = m.role === "ai" && m.source ? `<small style="display:block;margin-top:4px;font-size:10px;opacity:.65">${esc(m.source)}</small>` : "";
+    return `<div class="chat-bubble ${m.role}">${esc(m.text)}${applyBtn}${srcTag}</div>`;
+  }).join("");
+}
 function openCoachModal() {
-  const msgs = S.aiHistory?.length ? S.aiHistory : [{ role: "ai", text: `Hi ${S.profile?.name || "there"}! Tell me your schedule, dislikes, or injuries—or ask what to eat for dinner!` }];
+  const msgs = S.aiHistory?.length ? S.aiHistory : [{ role: "ai", text: `Hi ${S.profile?.name || "there"}! Tell me your schedule, dislikes, or injuries—or tap "Grill me" to build custom targets!`, source: VT_AI.getMode(S).label }];
   openModal(`
-    <div class="modal-head"><div><h2>✦ AI Coach</h2><span class="card-head-sub">${esc((VT_COACH_STYLES.find(c => c.id === S.profile?.coachStyle) || VT_COACH_STYLES[0]).name)}</span></div><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div>
-    <div class="chat-log" id="chatLog">${msgs.map(m => `<div class="chat-bubble ${m.role}">${esc(m.text)}</div>`).join("")}</div>
+    <div class="modal-head"><div><h2>✦ AI Coach</h2><span class="card-head-sub">${esc((VT_COACH_STYLES.find(c => c.id === S.profile?.coachStyle) || VT_COACH_STYLES[0]).name)} · ${esc(VT_AI.getMode(S).label)}</span></div><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div>
+    <div class="chat-log" id="chatLog">${renderChatBubbles(msgs)}</div>
     <div class="chip-grid" style="margin-bottom:8px">
-      <button class="chip-btn" data-action="coach-chip" data-text="What should I eat for high-protein dinner?">Dinner idea</button>
+      <button class="chip-btn" data-action="coach-chip" data-text="Grill me with 3 quick questions to personalize my V-Taper targets">Grill me</button>
+      <button class="chip-btn" data-action="coach-chip" data-text="What should I eat for a high-protein dinner tonight?">Dinner idea</button>
       <button class="chip-btn" data-action="coach-chip" data-text="My weight stalled for 2 weeks, what should I change?">Weight stalled</button>
-      <button class="chip-btn" data-action="coach-chip" data-text="Grill me with questions to personalize my plan">Grill me</button>
     </div>
     <div class="row" style="margin:0">
       <button class="icon-btn" data-action="coach-voice" title="Speak">🎤</button>
@@ -1061,6 +1078,18 @@ document.addEventListener("click", async e => {
   // Food actions
   if (act === "swap-food") { const r = getDayRec(); if (!btn.dataset.food) delete r.swaps[btn.dataset.key]; else r.swaps[btn.dataset.key] = btn.dataset.food; saveDB(); draw(); return; }
   if (act === "switch-region") { S.profile.region = btn.dataset.region; S.plan = generatePlan(S.profile); saveDB(); draw(); toast("Regional plan updated!"); return; }
+  if (act === "del-lens-item" && pendingLensItems) {
+    pendingLensItems.splice(Number(btn.dataset.i), 1);
+    const row = btn.closest(".extra-row"); if (row) row.remove();
+    return;
+  }
+  if (act === "commit-lens" && pendingLensItems?.length) {
+    pendingLensItems.forEach(it => getDayRec().extras.push(it));
+    const cnt = pendingLensItems.length;
+    pendingLensItems = null;
+    saveDB(); closeModal(); draw(); VT_UI.confetti(30); toast(`Logged ${cnt} item(s) to Today! ✓`);
+    return;
+  }
   if (act === "add-quick-extra") { getDayRec().extras.push({ ...VT_QUICK_EXTRAS[Number(btn.dataset.idx)] }); saveDB(); closeModal(); draw(); toast("Logged!"); return; }
   if (act === "add-custom-extra") {
     const k = Number($("#exK").value) || 0; if (k <= 0) return toast("Enter calories.");
@@ -1112,13 +1141,21 @@ document.addEventListener("click", async e => {
     const inp = $("#coachInput"), txt = inp.value.trim(); if (!txt) return;
     inp.value = "";
     S.aiHistory ||= []; S.aiHistory.push({ role: "user", text: txt });
-    const log = $("#chatLog"); log.innerHTML += `<div class="chat-bubble user">${esc(txt)}</div><div class="chat-bubble ai" id="aiTyping">Thinking…</div>`;
+    const log = $("#chatLog"); log.innerHTML = renderChatBubbles(S.aiHistory) + `<div class="chat-bubble ai" id="aiTyping">Thinking…</div>`;
     log.scrollTop = log.scrollHeight;
     const reply = await VT_AI.chat(S.aiHistory, S);
-    S.aiHistory.push({ role: "ai", text: reply.text });
+    S.aiHistory.push({ role: "ai", text: reply.text, source: reply.source, planUpdate: reply.planUpdate || null });
     saveDB();
-    const tp = $("#aiTyping"); if (tp) { tp.id = ""; tp.textContent = reply.text; }
+    log.innerHTML = renderChatBubbles(S.aiHistory);
     log.scrollTop = log.scrollHeight;
+    return;
+  }
+  if (act === "apply-ai-plan") {
+    const msg = S.aiHistory?.[Number(btn.dataset.idx)];
+    if (msg?.planUpdate) {
+      S.plan.targets = { k: msg.planUpdate.k, p: msg.planUpdate.p, c: msg.planUpdate.c, f: msg.planUpdate.f, fib: msg.planUpdate.fib };
+      saveDB(); closeModal(); draw(); VT_UI.confetti(40); toast("AI Coach targets applied! 🎯");
+    }
     return;
   }
   if (act === "coach-voice") { VT_AI.startVoice(t => { if ($("#coachInput")) $("#coachInput").value = t; toast(`Heard: "${t}"`); }, toast); return; }
@@ -1131,7 +1168,25 @@ document.addEventListener("click", async e => {
   }
 
   // Settings / Sync / Backup
-  if (act === "save-ai-cfg") { S.aiConfig = { backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() }; saveDB(); toast("AI config saved locally!"); return; }
+  if (act === "save-ai-cfg") {
+    S.aiConfig = { model: $("#cfgModel")?.value || "gemini-2.5-flash", backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() };
+    saveDB(); draw(); toast("AI config saved locally!"); return;
+  }
+  if (act === "test-ai") {
+    S.aiConfig = { model: $("#cfgModel")?.value || "gemini-2.5-flash", backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() };
+    saveDB();
+    const st = $("#aiTestStatus");
+    if (st) st.innerHTML = `<div class="banner banner-info" style="margin:0">Testing connection…</div>`;
+    try {
+      const res = await VT_AI.testConnection(S);
+      if (st) st.innerHTML = `<div class="banner banner-success" style="margin:0">${esc(res.detail)}</div>`;
+      if ($("#aiModeBadge")) { $("#aiModeBadge").textContent = VT_AI.getMode(S).label; $("#aiModeBadge").className = "badge badge-acc"; }
+      toast("Connected! ✓");
+    } catch (err) {
+      if (st) st.innerHTML = `<div class="banner banner-warn" style="margin:0">${esc(err.message)}</div>`;
+    }
+    return;
+  }
   if (act === "save-music") {
     let app = $("#musApp").value;
     let url = $("#musUrl").value.trim();
@@ -1189,6 +1244,11 @@ document.addEventListener("input", e => {
     if ($("#photoSliderLine")) $("#photoSliderLine").style.left = `${compareSlider}%`;
     return;
   }
+  if (t.dataset.lensEdit && pendingLensItems?.[+t.dataset.i]) {
+    const f = t.dataset.lensEdit;
+    pendingLensItems[+t.dataset.i][f] = f === "name" ? t.value : (Number(t.value) || 0);
+    return;
+  }
   if (t.dataset.ob && draftProfile) { draftProfile[t.dataset.ob] = t.value; return; }
   if (t.dataset.log) { getDayRec()[t.dataset.log] = t.value; saveDB(); return; }
   if (t.dataset.remMeal) { S.reminders.meals ||= {}; S.reminders.meals[t.dataset.remMeal] = t.value; saveDB(); return; }
@@ -1238,19 +1298,21 @@ document.addEventListener("change", async e => {
     return;
   }
   if (t.id === "lensFile" && t.files[0]) {
-    const st = $("#lensStatus"); st.innerHTML = `<div class="banner banner-info" style="margin:0">Analyzing plate…</div>`;
-    const file = t.files[0], reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const b64 = String(reader.result).split(",")[1];
-        const res = await VT_AI.analyzeFoodImage(b64, file.type || "image/jpeg", $("#lensNote").value, S);
-        res.items.forEach(it => getDayRec().extras.push(it));
-        saveDB(); closeModal(); draw(); VT_UI.confetti(30); toast(`Logged ${res.items.length} item(s) via ${res.source}!`);
-      } catch (err) {
-        st.innerHTML = `<div class="banner banner-warn" style="margin:0">${esc(err.message)}</div>`;
-      }
-    };
-    reader.readAsDataURL(file);
+    const st = $("#lensStatus"); st.innerHTML = `<div class="banner banner-info" style="margin:0">Compressing &amp; analyzing plate…</div>`;
+    try {
+      const comp = await VT_AI.compressImage(t.files[0], 1024, 0.82);
+      const res = await VT_AI.analyzeFoodImage(comp.base64, comp.mimeType, $("#lensNote").value, S);
+      pendingLensItems = res.items.map(it => ({ name: it.name || "Food item", kcal: Math.round(+it.kcal || 0), p: +(+it.p || 0).toFixed(1), c: +(+it.c || 0).toFixed(1), f: +(+it.f || 0).toFixed(1), fib: +(+it.fib || 0).toFixed(1) }));
+      const totalK = pendingLensItems.reduce((a, x) => a + x.kcal, 0);
+      const totalP = pendingLensItems.reduce((a, x) => a + x.p, 0);
+      st.innerHTML = `<img src="${comp.previewUrl}" alt="Plate preview" style="width:100%;max-height:170px;object-fit:cover;border-radius:12px;margin:8px 0;border:1px solid var(--line)">
+        <div class="row" style="margin:4px 0 8px"><strong style="font-size:13px">Detected via ${esc(res.source)}</strong><span class="badge badge-acc tnum">${totalK} kcal · ${totalP.toFixed(0)}g P</span></div>
+        ${pendingLensItems.map((it, i) => `<div class="extra-row" style="gap:6px"><input type="text" data-lens-edit="name" data-i="${i}" value="${esc(it.name)}" style="flex:1;padding:5px 7px;font-size:12.5px"><input type="number" data-lens-edit="kcal" data-i="${i}" value="${it.kcal}" style="width:68px;padding:5px 6px;font-size:12.5px;text-align:right"><input type="number" step="0.5" data-lens-edit="p" data-i="${i}" value="${it.p}" style="width:54px;padding:5px 6px;font-size:12.5px;text-align:right"><button class="icon-btn icon-btn-sm" data-action="del-lens-item" data-i="${i}">✕</button></div>`).join("")}
+        <button class="btn-primary btn-block" style="margin-top:10px" data-action="commit-lens">Log to Today ✓</button>`;
+    } catch (err) {
+      pendingLensItems = null;
+      st.innerHTML = `<div class="banner banner-warn" style="margin:0">${esc(err.message)}</div>`;
+    }
     return;
   }
   if (t.id === "photoInput" && t.files[0]) {
