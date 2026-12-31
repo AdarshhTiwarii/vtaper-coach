@@ -1,0 +1,23 @@
+services:
+  backend:
+    build: ./backend
+    container_name: vtaper-backend
+    ports:
+      - "8080:8080"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - CORS_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,https://*.netlify.app
+    restart: unless-stopped
+
+  frontend:
+    image: nginx:1.27-alpine
+    container_name: vtaper-frontend
+    ports:
+      - "3000:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+    depends_on:
+      - backend
+    restart: unless-stopped

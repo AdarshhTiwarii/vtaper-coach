@@ -1,0 +1,19 @@
+# Secrets & local env
+.env
+*.pem
+*.key
+
+# Personal backups / exported logs (never commit personal health data)
+vtaper-backup-*.json
+*.xlsx
+
+# Java / Maven
+backend/target/
+*.class
+*.log
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+*.iml

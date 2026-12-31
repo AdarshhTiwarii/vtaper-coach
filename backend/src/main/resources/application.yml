@@ -1,0 +1,33 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: vtaper-backend
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 8MB
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+vtaper:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8080,http://127.0.0.1:8080,http://127.0.0.1:8765,https://*.netlify.app}
+  gemini:
+    api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:gemini-2.5-flash}
+    base-url: https://generativelanguage.googleapis.com/v1beta
+  security:
+    jwt-secret: ${JWT_SECRET:change-this-dev-secret-key-to-at-least-32-chars-long}
+    jwt-expiration-minutes: ${JWT_EXPIRATION_MINUTES:1440}
+  rate-limit:
+    requests-per-minute: ${RATE_LIMIT_PER_MIN:20}

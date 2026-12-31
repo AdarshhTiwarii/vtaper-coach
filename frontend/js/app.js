@@ -1,0 +1,1135 @@
+/* V-Taper 3.0 — Main Application Controller (Layout A: Today · Workout · Food · Progress · Me) */
+
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const isoDate = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const addDays = (s, delta) => { const d = new Date(s + "T12:00:00"); d.setDate(d.getDate() + delta); return isoDate(d); };
+const fmtShort = s => new Date(s + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const greetingWord = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
+
+// ---------- State ----------
+let db = null;
+let S = {
+  profile: null, plan: null, customFoods: {}, customExercises: [], photos: [], days: {},
+  theme: "mint", units: "metric", workoutMode: "auto",
+  music: { app: "spotify", playlistName: "Gym PR Mix", url: "", ytUrl: "" },
+  reminders: { enabled: false, waterHours: 2, meals: { Breakfast: "08:30", Lunch: "13:15", "Evening Snack": "17:15", Dinner: "20:30" } },
+  fasting: { active: false, startIso: null, targetHours: 16 },
+  aiConfig: { backendUrl: "", geminiKey: "" },
+  aiHistory: [],
+  sheets: { connected: false, sheetUrl: "", lastSync: null },
+  authToken: null,
+  startDate: isoDate(), lastBackup: null, prev: null
+};
+
+let tab = "Today";
+let activeDay = isoDate();
+let progressRange = 30;
+let selectedLiftId = null;
+let editingProfile = false;
+let onboardStep = 1;
+let draftProfile = null;
+let activeWorkoutOpen = false;
+let awTimer = null, awElapsed = 0;
+let restTimer = null, restRem = 0, restTot = 90, wakeLock = null;
+let toastTimer = null, saveWarn = "";
+let compareSlider = 50;
+let dismissedReminderKey = null;
+
+// ---------- IndexedDB ----------
+const openDB = () => new Promise((ok, no) => {
+  const r = indexedDB.open("vtaper_v3", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("kv");
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+const loadDB = () => new Promise((ok, no) => {
+  const r = db.transaction("kv", "readonly").objectStore("kv").get("state");
+  r.onsuccess = () => ok(r.result || null); r.onerror = () => no(r.error);
+});
+function saveDB() {
+  if (!db) return;
+  try {
+    const tx = db.transaction("kv", "readwrite");
+    tx.objectStore("kv").put(S, "state");
+    tx.onerror = tx.onabort = () => { saveWarn = "Local storage error — download a backup from Me."; };
+  } catch (_) {}
+}
+
+function toast(msg) {
+  const el = $("#toast"); if (!el) return;
+  el.textContent = msg; el.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+}
+
+function applyTheme() {
+  const t = VT_THEMES.some(x => x.id === S.theme) ? S.theme : "mint";
+  document.documentElement.setAttribute("data-theme", t);
+  const meta = $('meta[name="theme-color"]');
+  if (meta) meta.content = t === "obsidian" ? "#0b0d0d" : t === "glass" ? "#08181b" : t === "sage" ? "#4c785c" : "#0a7c5f";
+}
+
+// ---------- Calculations ----------
+function getFood(name) { return S.customFoods?.[name] || VT_FOODS[name] || { m: [0, 0, 0, 0, 0], unit: "g", swaps: [] }; }
+function getDayRec(d = activeDay) {
+  if (!S.days[d]) S.days[d] = { kg: "", waist: "", shoulder: "", chest: "", steps: "", sleep: "", water: 0, supps: {}, note: "", mealChecks: {}, itemChecks: {}, qtyOv: {}, swaps: {}, extras: [], exLogs: {} };
+  const r = S.days[d];
+  r.mealChecks ||= {}; r.itemChecks ||= {}; r.qtyOv ||= {}; r.swaps ||= {}; r.extras ||= []; r.exLogs ||= {}; r.supps ||= {};
+  return r;
+}
+const effFood = (i, j, d = activeDay) => S.days[d]?.swaps?.[`${i}-${j}`] || S.plan?.meals?.[i]?.items?.[j]?.f || "";
+const effQty = (i, j, d = activeDay) => {
+  const ov = S.days[d]?.qtyOv?.[`${i}-${j}`];
+  return ov !== undefined && ov !== "" ? Number(ov) : Number(S.plan?.meals?.[i]?.items?.[j]?.q || 0);
+};
+const foodMac = (name, q) => getFood(name).m.map(v => (v * q) / 100);
+function mealMac(i, d = activeDay, onlyChecked = false) {
+  const m = S.plan?.meals?.[i]; if (!m) return [0, 0, 0, 0, 0];
+  const r = S.days[d], whole = !!r?.mealChecks?.[i];
+  return m.items.reduce((a, _, j) => {
+    if (onlyChecked && !(whole || r?.itemChecks?.[`${i}-${j}`])) return a;
+    const mc = foodMac(effFood(i, j, d), effQty(i, j, d));
+    return a.map((v, k) => v + mc[k]);
+  }, [0, 0, 0, 0, 0]);
+}
+function dayEaten(d = activeDay) {
+  const sum = [0, 0, 0, 0, 0];
+  (S.plan?.meals || []).forEach((_, i) => mealMac(i, d, true).forEach((v, k) => sum[k] += v));
+  (S.days[d]?.extras || []).forEach(ex => { sum[0] += +ex.kcal || 0; sum[1] += +ex.p || 0; sum[2] += +ex.c || 0; sum[3] += +ex.f || 0; sum[4] += +ex.fib || 0; });
+  return sum;
+}
+function dayPlanTot() {
+  return (S.plan?.meals || []).reduce((a, m) => {
+    const mc = m.items.reduce((x, it) => x.map((v, k) => v + foodMac(it.f, it.q)[k]), [0, 0, 0, 0, 0]);
+    return a.map((v, k) => v + mc[k]);
+  }, [0, 0, 0, 0, 0]);
+}
+function calcStreak() {
+  let n = 0;
+  for (let i = 0; i < 90; i++) {
+    const ds = addDays(isoDate(), -i);
+    const r = S.days[ds];
+    const hit = r && (Object.values(r.mealChecks || {}).some(Boolean) || Object.values(r.exLogs || {}).some(s => s.some(x => x.done)) || r.kg || r.steps);
+    if (hit) n++; else if (i > 0) break;
+  }
+  return n;
+}
+function getLastLog(field, before = activeDay) {
+  const keys = Object.keys(S.days).filter(k => k < before && Number(S.days[k]?.[field]) > 0).sort();
+  return keys.length ? { date: keys.at(-1), value: S.days[keys.at(-1)][field] } : null;
+}
+function getLastEx(exId, before = activeDay) {
+  const keys = Object.keys(S.days).filter(k => k < before && S.days[k]?.exLogs?.[exId]?.some(s => s.done || s.reps)).sort();
+  return keys.length ? { date: keys.at(-1), sets: S.days[keys.at(-1)].exLogs[exId] } : null;
+}
+function weekInfo() {
+  const start = S.startDate || Object.keys(S.days).sort()[0] || isoDate();
+  const diff = Math.max(0, Math.floor((Date.parse(activeDay + "T12:00:00") - Date.parse(start + "T12:00:00")) / 864e5));
+  const cycle = (Math.floor(diff / 7) % 8) + 1;
+  return { week: Math.floor(diff / 7) + 1, cycle, deload: cycle === 8 };
+}
+function currentWorkout(d = activeDay) {
+  const r = S.days[d];
+  const dow = r?.workoutDow !== undefined ? r.workoutDow : new Date(d + "T12:00:00").getDay();
+  return { dow, w: S.plan?.workouts?.[dow] || null };
+}
+function isPR(exId, repsTarget) {
+  const last = getLastEx(exId, addDays(activeDay, 1));
+  const top = (String(repsTarget || "").match(/(\d+)\s*$/) || [])[1];
+  if (!last || !top || String(repsTarget).includes("min")) return false;
+  return last.sets.filter(s => s.done && Number(s.reps) >= Number(top)).length >= Math.max(2, last.sets.length);
+}
+
+// ---------- Reminders (100% free Web Notification + In-App Banner) ----------
+function checkReminders() {
+  const el = $("#reminderBanner");
+  if (!el || !S.profile || !S.plan) return;
+  const now = new Date();
+  const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const todayRec = getDayRec(isoDate());
+  const meals = S.reminders?.meals || {};
+  let due = null;
+  for (let i = 0; i < S.plan.meals.length; i++) {
+    const m = S.plan.meals[i];
+    const t = meals[m.name];
+    if (!t || todayRec.mealChecks[i]) continue;
+    const [mh, mm] = t.split(":").map(Number);
+    const diffMin = (now.getHours() * 60 + now.getMinutes()) - (mh * 60 + mm);
+    if (diffMin >= 0 && diffMin <= 45) {
+      due = { key: `${isoDate()}-${m.name}`, text: `Time for ${m.name} (${t}) — ate it already?`, action: "open-lens", cta: "Snap / Log" };
+      break;
+    }
+  }
+  if (!due && now.getHours() >= 10 && now.getHours() <= 21 && (todayRec.water || 0) < 4 && now.getMinutes() < 20) {
+    due = { key: `${isoDate()}-water-${now.getHours()}`, text: `Hydration check: ${todayRec.water || 0}/10 glasses so far 💧`, action: "quick-water", cta: "+1 Glass" };
+  }
+  if (due && due.key !== dismissedReminderKey) {
+    el.innerHTML = `<span>${esc(due.text)}</span><div style="display:flex;gap:4px;flex:none"><button class="btn-primary btn-sm" data-action="${due.action}">${due.cta}</button><button class="icon-btn icon-btn-sm" data-action="dismiss-reminder" data-key="${due.key}">✕</button></div>`;
+    el.hidden = false;
+    if (S.reminders?.enabled && "Notification" in window && Notification.permission === "granted" && !sessionStorage.getItem("notif_" + due.key)) {
+      sessionStorage.setItem("notif_" + due.key, "1");
+      new Notification("V-Taper Reminder", { body: due.text, icon: "icon-192.png" });
+    }
+  } else {
+    el.hidden = true;
+  }
+}
+
+// ---------- Nav Icons (Layout A: Today · Workout · Food · Progress · Me) ----------
+const TABS = ["Today", "Workout", "Food", "Progress", "Me"];
+const NAV_SVG = {
+  Today: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>',
+  Workout: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14M18 5v14M2 9v6M22 9v6M6 12h12"/></svg>',
+  Food: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>',
+  Progress: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 4 5-6"/></svg>',
+  Me: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>'
+};
+
+function positionNavPill() {
+  const pill = $("#navPill"), activeBtn = $(`.nav-btn[data-tab="${tab}"]`);
+  if (!pill || !activeBtn) return;
+  pill.style.width = `${activeBtn.offsetWidth}px`;
+  pill.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
+}
+
+// ---------- Views ----------
+function renderOnboarding() {
+  if (!draftProfile) {
+    draftProfile = {
+      name: S.profile?.name || "", age: S.profile?.age || 24, sex: S.profile?.sex || "Male",
+      cm: S.profile?.cm || 175, kg: S.profile?.kg || 75, tw: S.profile?.tw || 70,
+      goals: [...(S.profile?.goals || ["vtaper", "fatloss"])],
+      equipment: [...(S.profile?.equipment || ["bands"])],
+      diet: S.profile?.diet || "Vegetarian", region: S.profile?.region || "north",
+      allergies: [...(S.profile?.allergies || ["none"])],
+      days: S.profile?.days || 5, experience: S.profile?.experience || "Beginner",
+      coachStyle: S.profile?.coachStyle || "bro", flag: S.profile?.flag || "None"
+    };
+  }
+  const p = draftProfile, isEdit = editingProfile && !!S.profile;
+  const chipMulti = (field, list) => `<div class="chip-grid">${list.map(it =>
+    `<button type="button" class="select-chip ${(p[field] || []).includes(it.id) ? "selected" : ""}" data-action="toggle-multi" data-field="${field}" data-val="${it.id}">${it.icon ? `<span>${it.icon}</span>` : ""}${esc(it.label)}</button>`
+  ).join("")}</div>`;
+
+  let body = "";
+  if (onboardStep === 1) {
+    body = `
+      <div class="field"><label class="field-label" for="obName">Your name</label><input id="obName" type="text" placeholder="e.g., Arjun, Priya, Alex" value="${esc(p.name)}" data-ob="name"></div>
+      <div class="two-col">
+        <div class="field"><label class="field-label">Sex</label><select data-ob="sex"><option ${p.sex === "Male" ? "selected" : ""}>Male</option><option ${p.sex === "Female" ? "selected" : ""}>Female</option></select></div>
+        <div class="field"><label class="field-label">Age</label><input type="number" min="14" max="85" value="${p.age}" data-ob="age"></div>
+        <div class="field"><label class="field-label">Height (cm)</label><input type="number" min="120" max="225" value="${p.cm}" data-ob="cm"></div>
+        <div class="field"><label class="field-label">Weight (kg)</label><input type="number" step="0.1" value="${p.kg}" data-ob="kg"></div>
+      </div>
+      <div class="field"><label class="field-label">Target weight (kg)</label><input type="number" step="0.1" value="${p.tw}" data-ob="tw"></div>`;
+  } else if (onboardStep === 2) {
+    body = `
+      <div class="field"><span class="field-label">Goals (multi-select)</span>${chipMulti("goals", VT_GOALS)}</div>
+      <div class="field"><span class="field-label">Equipment (combine freely!)</span>${chipMulti("equipment", VT_EQUIPMENT)}</div>
+      <div class="two-col">
+        <div class="field"><label class="field-label">Experience</label><select data-ob="experience"><option ${p.experience === "Beginner" ? "selected" : ""}>Beginner</option><option ${p.experience === "Intermediate" ? "selected" : ""}>Intermediate</option></select></div>
+        <div class="field"><label class="field-label">Days / week</label><select data-ob="days">${[3, 4, 5].map(d => `<option value="${d}" ${Number(p.days) === d ? "selected" : ""}>${d} days</option>`).join("")}</select></div>
+      </div>
+      <div class="field"><span class="field-label">Pick your AI Coach personality</span>
+        <div class="eat-list">${VT_COACH_STYLES.map(c => `<button type="button" class="theme-card ${p.coachStyle === c.id ? "active" : ""}" data-action="pick-ob-coach" data-val="${c.id}"><span style="font-size:20px">${c.icon}</span><div><strong>${esc(c.name)}</strong><small>${esc(c.sub)}</small></div></button>`).join("")}</div>
+      </div>`;
+  } else {
+    const t = calculateTargets({ ...p, age: +p.age || 24, cm: +p.cm || 175, kg: +p.kg || 75, days: +p.days || 5 });
+    body = `
+      <div class="two-col">
+        <div class="field"><label class="field-label">Diet</label><select data-ob="diet"><option ${p.diet === "Vegetarian" ? "selected" : ""}>Vegetarian</option><option ${p.diet === "Eggetarian" ? "selected" : ""}>Eggetarian</option><option ${p.diet === "Non-veg" ? "selected" : ""}>Non-veg</option></select></div>
+        <div class="field"><label class="field-label">Regional Food Pack</label><select data-ob="region">${VT_REGIONS.map(r => `<option value="${r.id}" ${p.region === r.id ? "selected" : ""}>${r.label}</option>`).join("")}</select></div>
+      </div>
+      <div class="field"><span class="field-label">Allergies / avoid (multi-select)</span>${chipMulti("allergies", VT_ALLERGIES)}</div>
+      <div class="field"><span class="field-label">Choose your theme (change anytime)</span>
+        <div class="theme-grid">${VT_THEMES.map(th => `<button type="button" class="theme-card ${S.theme === th.id ? "active" : ""}" data-action="set-theme" data-theme="${th.id}"><span class="theme-swatch" style="background:${th.swatch}"></span><div><strong>${th.name}</strong><small>${th.sub}</small></div></button>`).join("")}</div>
+      </div>
+      <div class="banner banner-success" style="margin:10px 0 0"><strong>Ready:</strong> ${t.k} kcal · ${t.p} g protein · ${t.c} g carbs · ${t.f} g fat</div>`;
+  }
+
+  return `<div class="view-enter">
+    <div class="onboard-hero">
+      <img src="assets/logo.webp" alt="V-Taper Logo">
+      <h1>${isEdit ? "Update your setup" : "Welcome to V-Taper"}</h1>
+      <p>100% free forever · Themes, AI Coach, Food Lens &amp; Google Sheets sync.</p>
+      <div class="step-dots">${[1, 2, 3].map(i => `<span class="step-dot ${i === onboardStep ? "active" : i < onboardStep ? "done" : ""}"></span>`).join("")}</div>
+    </div>
+    <section class="card">
+      ${body}
+      <div class="row" style="margin-top:16px">
+        ${onboardStep > 1 ? `<button data-action="ob-prev">← Back</button>` : (isEdit ? `<button data-action="ob-cancel">Cancel</button>` : `<button class="btn-soft" data-action="load-demo">Try demo data</button>`)}
+        <span style="flex:1"></span>
+        ${onboardStep < 3 ? `<button class="btn-primary" data-action="ob-next">Next →</button>` : `<button class="btn-primary" data-action="ob-finish">${isEdit ? "Save & rebuild" : "Launch V-Taper"}</button>`}
+      </div>
+      ${isEdit && onboardStep === 3 ? `<button class="btn-ghost btn-block" style="margin-top:6px" data-action="ob-save-only">Save profile only (keep current plan)</button>` : ""}
+    </section>
+  </div>`;
+}
+
+function renderToday() {
+  const T = S.plan.targets, eaten = dayEaten(activeDay), rec = getDayRec(activeDay);
+  const pct = Math.min(1, T.k > 0 ? eaten[0] / T.k : 0), r = 40, circ = 2 * Math.PI * r;
+  const remK = Math.round(T.k - eaten[0]), remP = Math.round(T.p - eaten[1]);
+  const wk = weekInfo(), isToday = activeDay === isoDate();
+  const { w } = currentWorkout(activeDay);
+
+  const dots = [];
+  for (let i = -6; i <= 0; i++) {
+    const ds = addDays(activeDay, i), dr = S.days[ds];
+    const lbl = new Date(ds + "T12:00:00").toLocaleDateString(undefined, { weekday: "narrow" });
+    const cnt = dr ? Object.values(dr.mealChecks || {}).filter(Boolean).length : 0;
+    dots.push(`<button class="week-dot ${cnt >= S.plan.meals.length ? "done" : cnt > 0 ? "partial" : ""} ${ds === activeDay ? "active" : ""}" data-action="jump-date" data-date="${ds}">${lbl}<i></i></button>`);
+  }
+
+  // Fasting calculation
+  const f = S.fasting || { active: false, targetHours: 16 };
+  let fPct = 0, fTxt = "Ready to start fast";
+  if (f.active && f.startIso) {
+    const hrs = (Date.now() - Date.parse(f.startIso)) / 36e5;
+    fPct = Math.min(100, (hrs / (f.targetHours || 16)) * 100);
+    fTxt = `${hrs.toFixed(1)} / ${f.targetHours || 16} h fasted`;
+  }
+
+  const mealsHtml = S.plan.meals.map((m, i) => {
+    const whole = !!rec.mealChecks[i], mt = mealMac(i, activeDay, false);
+    return `<div class="meal-swipe" data-swipe-meal="${i}">
+      <div class="meal-block">
+        <div class="meal-top">
+          <input type="checkbox" class="check-box" data-meal-check="${i}" ${whole ? "checked" : ""} aria-label="Mark ${esc(m.name)} eaten">
+          <div class="meal-title-col">
+            <div class="meal-title ${whole ? "done" : ""}"><span>${esc(m.name)}</span><span class="mute" style="font-size:11.5px">${esc(m.time || "")}</span></div>
+            <div class="meal-macros tnum">${Math.round(mt[0])} kcal · P ${Math.round(mt[1])}g · C ${Math.round(mt[2])}g · F ${Math.round(mt[3])}g</div>
+          </div>
+        </div>
+        <div class="meal-items">${m.items.map((_, j) => {
+          const fn = effFood(i, j), q = effQty(i, j), unit = getFood(fn).unit || "g";
+          const iDone = whole || !!rec.itemChecks[`${i}-${j}`], swapped = !!rec.swaps[`${i}-${j}`];
+          const sw = (getFood(m.items[j].f).swaps || []).filter(x => x !== fn);
+          return `<div><div class="food-line">
+            <input type="checkbox" class="check-box" data-item-check="${i}-${j}" ${iDone ? "checked" : ""}>
+            <span class="food-line-name ${iDone ? "done" : ""}">${esc(fn)}</span>
+            <input type="number" step="any" min="0" inputmode="decimal" class="qty-pill tnum" data-day-qty="${i}-${j}" value="${q}">
+            <span class="qty-unit">${unit}</span>
+          </div>${sw.length ? `<div class="swap-chips">${sw.slice(0, 2).map(x => `<button class="chip-btn" data-action="swap-food" data-key="${i}-${j}" data-food="${esc(x)}">⇄ ${esc(x)}</button>`).join("")}${swapped ? `<button class="chip-btn" data-action="swap-food" data-key="${i}-${j}" data-food="">↺ Reset</button>` : ""}</div>` : ""}</div>`;
+        }).join("")}</div>
+      </div>
+    </div>`;
+  }).join("");
+
+  const lastKg = getLastLog("kg"), lastWaist = getLastLog("waist");
+
+  return `<div class="view-enter">
+    <section class="hero-card">
+      <div class="date-bar">
+        <button class="date-nav-btn" data-action="jump-date" data-date="${addDays(activeDay, -1)}">‹</button>
+        <input type="date" id="datePicker" value="${activeDay}">
+        <button class="date-nav-btn" data-action="jump-date" data-date="${addDays(activeDay, 1)}">›</button>
+        ${!isToday ? `<button class="today-jump" data-action="jump-date" data-date="${isoDate()}">Today</button>` : ""}
+      </div>
+      <div class="hero-main">
+        <div class="kcal-ring">
+          <svg viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="${r}" fill="none" stroke="var(--ring-track)" stroke-width="9"/>
+            <circle class="ring-arc" cx="50" cy="50" r="${r}" fill="none" stroke="var(--ring-fill)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - pct)}"/>
+          </svg>
+          <div class="kcal-ring-center"><strong class="tnum">${Math.round(pct * 100)}%</strong><span>kcal</span></div>
+        </div>
+        <div class="hero-stats">
+          <div class="hero-headline tnum">${Math.round(eaten[0])} <span style="font-size:13.5px;opacity:.8">/ ${T.k}</span></div>
+          <div class="hero-sub tnum">${remK >= 0 ? `${remK} kcal left` : `${Math.abs(remK)} over`} · ${remP >= 0 ? `${remP}g P left` : "Protein hit ✓"}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <span class="badge" style="background:rgba(255,255,255,.16);color:#fff">Wk ${wk.cycle}/8${wk.deload ? " Deload" : ""}</span>
+            ${w ? `<span class="badge" style="background:rgba(255,255,255,.2);color:#fff">${esc(w.title)}</span>` : `<span class="badge" style="background:rgba(255,255,255,.14);color:#fff">Rest day</span>`}
+          </div>
+        </div>
+      </div>
+      <div class="macro-grid">
+        ${[["Protein", eaten[1], T.p, true], ["Carbs", eaten[2], T.c || 200, false], ["Fat", eaten[3], T.f || 55, false], ["Fibre", eaten[4], T.fib || 28, false]].map(([lbl, v, tg, p]) =>
+          `<div class="macro-cell"><span>${lbl}</span><strong class="tnum">${Math.round(v)}/${tg}g</strong><div class="macro-bar ${p ? "protein" : ""}"><i style="width:${Math.min(100, tg > 0 ? (v / tg) * 100 : 0)}%"></i></div></div>`).join("")}
+      </div>
+      <div class="week-strip">${dots.join("")}</div>
+    </section>
+
+    <div class="quick-actions-grid">
+      <button class="qa-tile" data-action="open-lens"><span class="qa-ico">📷</span><span>Food Lens</span></button>
+      <button class="qa-tile" data-action="open-voice-log"><span class="qa-ico">🎤</span><span>Voice Log</span></button>
+      <button class="qa-tile" data-action="goto-workout"><span class="qa-ico">🏋️</span><span>${w ? "Workout" : "Rest"}</span></button>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <div><h2>Meals</h2><span class="card-head-sub">Swipe right on a meal to tick eaten</span></div>
+        <div style="display:flex;gap:5px">
+          <button class="chip-btn" data-action="open-leftover">What to eat?</button>
+          <button class="btn-soft btn-sm" data-action="open-extra">+ Extra</button>
+        </div>
+      </div>
+      ${mealsHtml}
+      ${rec.extras.length ? `<div style="margin-top:8px"><small style="font-weight:700;text-transform:uppercase">Extras</small>${rec.extras.map((ex, idx) => `<div class="extra-row"><div><strong>${esc(ex.name)}</strong><small class="tnum"> · ${Math.round(ex.kcal)} kcal · P ${Math.round(ex.p)}g</small></div><button class="icon-btn icon-btn-sm" data-action="del-extra" data-idx="${idx}">✕</button></div>`).join("")}</div>` : ""}
+    </section>
+
+    <section class="card">
+      <div class="card-head"><div><h2>Hydration &amp; Supplements</h2><span class="card-head-sub">${rec.water || 0}/10 glasses water</span></div></div>
+      <div class="chip-grid" style="margin-bottom:10px">${Array.from({ length: 10 }, (_, i) => `<button class="chip-btn ${i < (rec.water || 0) ? "active" : ""}" style="min-width:28px;padding:4px 0" data-action="set-water" data-val="${i + 1}">${i + 1}</button>`).join("")}</div>
+      <div class="chip-grid">${VT_SUPPLEMENTS.map(sp => `<button class="select-chip ${rec.supps[sp.id] ? "selected" : ""}" data-action="toggle-supp" data-id="${sp.id}">${sp.icon} ${esc(sp.short || sp.name.split(" ")[0])}</button>`).join("")}</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div><h2>Fasting Window (${f.targetHours || 16}:8)</h2><span class="card-head-sub">${fTxt}</span></div>
+        <button class="btn-sm ${f.active ? "btn-danger" : "btn-soft"}" data-action="toggle-fast">${f.active ? "End fast" : "Start fast"}</button>
+      </div>
+      <div class="fast-bar"><i style="width:${fPct}%"></i></div>
+    </section>
+
+    <section class="card">
+      <h2>Daily Log <small style="display:inline;font-weight:500">· autosaves</small></h2>
+      <div class="log-grid" style="margin-top:8px">
+        <div class="log-field"><label>Weight (${S.units === "imperial" ? "lb" : "kg"}) ${lastKg ? `<span>${lastKg.value}</span>` : ""}</label><input type="number" step="0.1" inputmode="decimal" data-log="kg" placeholder="${lastKg?.value || "75"}" value="${esc(rec.kg)}"></div>
+        <div class="log-field"><label>Waist (cm) ${lastWaist ? `<span>${lastWaist.value}</span>` : ""}</label><input type="number" step="0.1" inputmode="decimal" data-log="waist" placeholder="${lastWaist?.value || "84"}" value="${esc(rec.waist)}"></div>
+        <div class="log-field"><label>Steps</label><div class="log-field-row"><input id="logSteps" type="number" inputmode="numeric" data-log="steps" placeholder="8000" value="${esc(rec.steps)}"><button class="log-step-btn" data-action="bump-steps" data-delta="500">+500</button></div></div>
+        <div class="log-field"><label>Sleep (h)</label><input type="number" step="0.1" inputmode="decimal" data-log="sleep" placeholder="7.5" value="${esc(rec.sleep)}"></div>
+      </div>
+      <div class="field" style="margin-bottom:0"><input type="text" data-log="note" placeholder="Quick note (energy, soreness, cheat meal…)" value="${esc(rec.note)}"></div>
+    </section>
+  </div>`;
+}
+
+function renderWorkoutCards(rec, w, wk, compact = false) {
+  if (!w) return `<div class="banner banner-info" style="margin:6px 0">Rest &amp; recovery day! Take a light walk, stretch, and hit protein.</div>`;
+  return w.items.map((ex, idx) => {
+    const info = findExercise(ex.id, S.customExercises);
+    const setCount = wk.deload ? Math.max(1, Math.ceil(ex.sets / 2)) : ex.sets;
+    const saved = rec.exLogs[ex.id] || [];
+    const last = getLastEx(ex.id);
+    const pr = isPR(ex.id, ex.reps);
+    const displayName = S.workoutMode === "home" && info?.homeAlt ? info.homeAlt : S.workoutMode === "gym" && info?.gymAlt ? info.gymAlt : ex.name;
+
+    const rows = Array.from({ length: setCount }, (_, s) => {
+      const cur = saved[s] || { reps: "", load: "", done: false };
+      const prev = last?.sets?.[s];
+      return `<div class="set-row ${cur.done ? "done" : ""}">
+        <span class="set-num">S${s + 1}</span>
+        <input type="text" class="set-input tnum" placeholder="${prev?.reps ? `Last ${prev.reps}` : ex.reps}" value="${esc(cur.reps)}" data-set-field="reps" data-ex="${ex.id}" data-s="${s}">
+        <input type="text" class="set-input" placeholder="${prev?.load ? esc(prev.load) : "Band/kg"}" value="${esc(cur.load)}" data-set-field="load" data-ex="${ex.id}" data-s="${s}">
+        <input type="checkbox" class="check-box" ${cur.done ? "checked" : ""} data-set-done="${ex.id}" data-s="${s}" data-rest="${ex.restSec || 75}" style="width:20px;height:20px;margin:auto">
+      </div>`;
+    }).join("");
+
+    return `<div class="exercise-block">
+      <div class="ex-top">
+        ${info?.img ? `<img src="${info.img}" alt="${esc(displayName)}" class="ex-thumb" loading="lazy">` : ""}
+        <div class="ex-info">
+          <div class="ex-name">
+            ${ex.vtaper ? `<span class="badge badge-amber">★ V-Taper</span>` : ""}
+            ${ex.superset ? `<span class="badge badge-sky">SS-${ex.superset}</span>` : ""}
+            <span>${esc(displayName)}</span>
+            ${pr ? `<span class="badge badge-acc">🔥 PR</span>` : ""}
+          </div>
+          <div class="ex-meta">${setCount}×${esc(ex.reps)}${ex.tempo ? ` · Tempo ${esc(ex.tempo)}` : ""}${ex.restSec ? ` · ${ex.restSec}s` : ""}</div>
+          ${last ? `<div class="ex-last">Last (${fmtShort(last.date)}): ${last.sets.map(x => x.reps || "–").join(", ")}${last.sets[0]?.load ? " @ " + esc(last.sets[0].load) : ""}</div>` : ""}
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <button class="btn-soft btn-sm" data-action="open-guide" data-ex="${ex.id}" data-label="${esc(displayName)}">Form</button>
+          ${!compact ? `<button class="chip-btn" data-action="swap-exercise" data-idx="${idx}">⇄ Swap</button>` : ""}
+        </div>
+      </div>
+      <div class="sets-table">${rows}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderWorkoutTab() {
+  const rec = getDayRec(activeDay), wk = weekInfo(), { dow, w } = currentWorkout(activeDay);
+  const wOpts = Object.entries(S.plan.workouts || {}).map(([d, x]) => `<option value="${d}" ${Number(d) === dow ? "selected" : ""}>${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d]}: ${esc(x.title)}</option>`).join("") + `<option value="-1" ${!w ? "selected" : ""}>Rest day</option>`;
+  const appLabel = { spotify: "Spotify", apple: "Apple Music", ytmusic: "YouTube Music", device: "Music App" }[S.music?.app || "spotify"];
+
+  return `<div class="view-enter">
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>${w ? esc(w.title) : "Rest day"}</h2>
+          <span class="card-head-sub">Week ${wk.cycle}/8${wk.deload ? " · Deload (half sets)" : " · Beat last session!"}</span>
+        </div>
+        ${w ? `<button class="btn-primary btn-sm" data-action="start-active-workout">▶ Focus Mode</button>` : ""}
+      </div>
+      <div class="row row-wrap" style="margin:0 0 10px">
+        <select data-action-select="swap-workout" style="flex:1;min-width:150px;padding:6px 9px;font-size:12.5px">${wOpts}</select>
+        <div style="display:flex;gap:4px">
+          ${[["auto", "Plan"], ["gym", "Gym"], ["home", "Home"]].map(([m, l]) => `<button class="chip-btn ${S.workoutMode === m ? "active" : ""}" data-action="set-wmode" data-mode="${m}">${l}</button>`).join("")}
+        </div>
+      </div>
+      <div class="music-strip">
+        <div class="music-strip-info">🎵 ${esc(appLabel)} · ${esc(S.music?.playlistName || "Workout Mix")}</div>
+        <div class="music-strip-actions">
+          <button class="chip-btn" data-action="launch-music">Open ↗</button>
+          <button class="chip-btn" data-action="open-music">Embed</button>
+        </div>
+      </div>
+      ${renderWorkoutCards(rec, w, wk, false)}
+      <button class="btn-soft btn-block btn-sm" style="margin-top:10px" data-action="open-custom-ex">+ Add Custom Exercise</button>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Exercise Visual Library</h2><span class="mute">2-pose motion cues</span></div>
+      <div class="ex-lib-grid">
+        ${[...VT_EXERCISES.slice(0, 6), ...(S.customExercises || [])].map(ex => `<button class="ex-lib-card" data-action="open-guide" data-ex="${ex.id}">
+          ${ex.img ? `<img src="${ex.img}" alt="${esc(ex.name)}" class="ex-lib-img" loading="lazy">` : `<div class="ex-lib-placeholder">${esc(ex.name[0])}</div>`}
+          <div class="ex-lib-body"><strong>${ex.vtaper ? "★ " : ""}${esc(ex.name)}</strong><small>${esc(ex.muscle)}</small></div>
+        </button>`).join("")}
+      </div>
+    </section>
+  </div>`;
+}
+
+function renderFoodTab() {
+  const tot = dayPlanTot(), T = S.plan.targets, diet = S.profile?.diet || "Vegetarian";
+  const dg = VT_DIET_GUIDE[diet] || VT_DIET_GUIDE.Vegetarian;
+  return `<div class="view-enter">
+    <section class="card">
+      <div class="card-head">
+        <div><h2>Baseline Meal Plan</h2><span class="card-head-sub">Default daily plan · edits never alter past history</span></div>
+        <button class="btn-soft btn-sm" data-action="open-add-food">+ Food</button>
+      </div>
+      <div class="stats-grid" style="margin-bottom:8px">
+        <div class="stat-tile"><strong id="fpKcal">${Math.round(tot[0])}</strong><span>of ${T.k} kcal</span></div>
+        <div class="stat-tile"><strong id="fpProt">${Math.round(tot[1])}g</strong><span>of ${T.p}g P</span></div>
+        <div class="stat-tile"><strong id="fpCarb">${Math.round(tot[2])}g</strong><span>carbs</span></div>
+      </div>
+      <small style="display:block;margin-bottom:6px;font-weight:700">Switch Regional Indian Preset:</small>
+      <div class="chip-grid">${VT_REGIONS.map(r => `<button class="chip-btn ${S.profile?.region === r.id ? "active" : ""}" data-action="switch-region" data-region="${r.id}">${r.label}</button>`).join("")}</div>
+    </section>
+
+    ${S.plan.meals.map((m, i) => {
+      const mt = m.items.reduce((a, it) => a.map((v, k) => v + foodMac(it.f, it.q)[k]), [0, 0, 0, 0, 0]);
+      return `<section class="card"><div class="card-head"><div><h2>${esc(m.name)}</h2><span class="card-head-sub" id="mealSum-${i}">${Math.round(mt[0])} kcal · P ${Math.round(mt[1])}g · C ${Math.round(mt[2])}g · F ${Math.round(mt[3])}g</span></div></div>
+        ${m.items.map((it, j) => `<div class="row"><span>${esc(it.f)} <small style="display:inline">(${getFood(it.f).unit || "g"})</small></span><input type="number" step="any" min="0" inputmode="decimal" class="tnum" style="width:94px" data-base-qty="${i}-${j}" value="${it.q}"></div>`).join("")}</section>`;
+    }).join("")}
+
+    <section class="card">
+      <h2>What to Eat — ${esc(diet)}</h2>
+      <p class="mute" style="margin-bottom:8px">${esc(dg.tip)}</p>
+      <div class="eat-list">${dg.eatMore.map(it => `<div class="eat-item"><span class="eat-icon">${it.icon}</span><div><strong>${esc(it.title)}</strong><small>${esc(it.sub)}</small></div></div>`).join("")}</div>
+      <h3 style="margin:12px 0 6px;color:var(--coral)">Limit / Watch Out</h3>
+      <div class="eat-list">${dg.limit.map(it => `<div class="eat-item"><span class="eat-icon">${it.icon}</span><div><strong>${esc(it.title)}</strong><small>${esc(it.sub)}</small></div></div>`).join("")}</div>
+    </section>
+  </div>`;
+}
+
+function renderProgressTab() {
+  const cutoff = progressRange > 0 ? addDays(isoDate(), -progressRange + 1) : "0000-01-01";
+  const all = Object.keys(S.days).sort(), inR = all.filter(d => d >= cutoff);
+  const kgPts = inR.filter(d => Number(S.days[d].kg) > 0).map(d => ({ d, v: Number(S.days[d].kg) }));
+  const waistPts = inR.filter(d => Number(S.days[d].waist) > 0).map(d => ({ d, v: Number(S.days[d].waist) }));
+  const avgKg = kgPts.map(pt => {
+    const t = Date.parse(pt.d + "T12:00:00");
+    const win = kgPts.filter(p => t - Date.parse(p.d + "T12:00:00") <= 6 * 864e5 && Date.parse(p.d + "T12:00:00") <= t);
+    return { d: pt.d, v: +(win.reduce((a, b) => a + b.v, 0) / win.length).toFixed(2) };
+  });
+
+  const lastW = waistPts.at(-1)?.v;
+  const lastSh = all.filter(d => Number(S.days[d].shoulder) > 0).map(d => Number(S.days[d].shoulder)).at(-1);
+  const ratio = lastSh && lastW ? +(lastSh / lastW).toFixed(2) : null;
+  const gaugePct = ratio ? Math.min(100, Math.max(4, ((ratio - 1.05) / (1.7 - 1.05)) * 100)) : 50;
+
+  // Weekly Sunday Check-In (last 7d vs prior 7d)
+  const sliceAvg = (startAgo, field) => {
+    const arr = [];
+    for (let i = startAgo; i < startAgo + 7; i++) { const r = S.days[addDays(isoDate(), -i)]; if (r && Number(r[field]) > 0) arr.push(Number(r[field])); }
+    return arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+  };
+  const thisKg = sliceAvg(0, "kg"), prevKg = sliceAvg(7, "kg");
+  const wkDiff = thisKg && prevKg ? (thisKg - prevKg).toFixed(2) : null;
+  const avgSteps = sliceAvg(0, "steps"), avgSleep = sliceAvg(0, "sleep");
+
+  const liftOpts = Object.values(S.plan.workouts || {}).flatMap(w => w.items).filter((ex, idx, arr) => arr.findIndex(x => x.id === ex.id) === idx);
+  if (!selectedLiftId && liftOpts.length) selectedLiftId = liftOpts[0].id;
+  const liftPts = selectedLiftId ? inR.filter(d => S.days[d]?.exLogs?.[selectedLiftId]?.some(s => s.done && Number(s.reps) > 0)).map(d => ({
+    d, v: S.days[d].exLogs[selectedLiftId].filter(s => s.done).reduce((a, s) => a + (Number(s.reps) || 0), 0)
+  })) : [];
+
+  const photos = S.photos || [];
+  const compareHtml = photos.length >= 2 ? `
+    <div class="photo-compare" id="photoCompare">
+      <img src="${photos[0].data}" alt="Before photo">
+      <div class="photo-after-wrap" id="photoAfterWrap" style="width:${compareSlider}%"><img src="${photos.at(-1).data}" alt="Latest photo"></div>
+      <div class="photo-slider-line" id="photoSliderLine" style="left:${compareSlider}%"></div>
+      <span class="photo-label" style="left:10px">${fmtShort(photos[0].date)}</span>
+      <span class="photo-label" style="right:10px">${fmtShort(photos.at(-1).date)}</span>
+      <input type="range" min="0" max="100" value="${compareSlider}" id="compareRange" aria-label="Before and after comparison slider">
+    </div>` : `<div class="mute" style="padding:8px 0">Add 2 local progress photos to unlock the interactive Before / After slider (stored 100% on your device).</div>`;
+
+  const curRec = getDayRec(activeDay);
+  return `<div class="view-enter">
+    <section class="card">
+      <div class="card-head">
+        <div><h2>Weekly Check-In</h2><span class="card-head-sub">Last 7 days vs previous week</span></div>
+        <div style="display:flex;gap:4px">${[14, 30, 90, 0].map(r => `<button class="chip-btn ${progressRange === r ? "active" : ""}" data-action="set-range" data-range="${r}">${r === 0 ? "All" : r + "D"}</button>`).join("")}</div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-tile"><strong>${thisKg ? VT_UI.fmtWeight(thisKg, S.units) : "–"}</strong><span>${wkDiff ? `${wkDiff > 0 ? "+" : ""}${wkDiff} kg/wk` : "7d avg"}</span></div>
+        <div class="stat-tile"><strong>${avgSteps ? Math.round(avgSteps).toLocaleString() : "–"}</strong><span>Avg steps</span></div>
+        <div class="stat-tile"><strong>${avgSleep ? avgSleep.toFixed(1) + "h" : "–"}</strong><span>Avg sleep</span></div>
+      </div>
+      <div style="margin-top:8px">
+        <div class="row" style="margin:0"><span style="font-size:12.5px;font-weight:700">V-Taper Ratio (Shoulder ÷ Waist)</span><strong class="tnum" style="color:var(--acc)">${ratio ? `${ratio}×` : "Log below"}</strong></div>
+        <div class="gauge-track"><div class="gauge-marker" style="left:${gaugePct}%"></div></div>
+        <div class="row" style="margin:0;font-size:10.5px;color:var(--mute)"><span>1.1</span><span>Athletic 1.4</span><span style="flex:none">Golden 1.6</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Weight Trend &amp; 7-Day Average</h2>
+      ${VT_UI.lineChart(kgPts, { avg: avgKg, goal: Number(S.profile?.tw) || null, label: "Weight trend" })}
+    </section>
+
+    <section class="card">
+      <h2>Waist &amp; V-Taper Measurements</h2>
+      ${VT_UI.lineChart(waistPts, { color: "var(--sky)", label: "Waist trend", empty: "Log waist on Today to track V-Taper tightness." })}
+      <div class="two-col" style="margin-top:8px">
+        <div class="field" style="margin:0"><label class="field-label">Shoulder (cm)</label><input type="number" step="0.1" data-log="shoulder" value="${esc(curRec.shoulder || "")}" placeholder="e.g. 114"></div>
+        <div class="field" style="margin:0"><label class="field-label">Chest (cm)</label><input type="number" step="0.1" data-log="chest" value="${esc(curRec.chest || "")}" placeholder="e.g. 98"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Lift Progression</h2>
+      <select data-action-select="pick-lift" style="margin:6px 0;padding:7px 10px;font-size:13px">${liftOpts.map(ex => `<option value="${ex.id}" ${ex.id === selectedLiftId ? "selected" : ""}>${esc(ex.name)}</option>`).join("")}</select>
+      ${VT_UI.lineChart(liftPts, { color: "var(--amber)", label: "Lift reps trend" })}
+    </section>
+
+    <section class="card">
+      <div class="card-head"><div><h2>Progress Photos</h2><span class="card-head-sub">${photos.length} saved locally (private)</span></div><label class="btn-soft btn-sm" style="cursor:pointer">+ Photo<input type="file" id="photoInput" accept="image/*" hidden></label></div>
+      ${compareHtml}
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>History</h2><span class="mute">${all.length} days · tap to edit</span></div>
+      ${all.slice().reverse().slice(0, 45).map(ds => {
+        const dr = S.days[ds], mc = Object.values(dr.mealChecks || {}).filter(Boolean).length;
+        return `<button class="history-row" data-action="open-history-day" data-date="${ds}"><div><div class="history-date">${ds}</div><div class="history-sub tnum">${VT_UI.fmtWeight(dr.kg, S.units)} · waist ${VT_UI.fmtLen(dr.waist, S.units)} · ${dr.steps ? Number(dr.steps).toLocaleString() + " steps" : "–"}</div></div><span class="badge badge-mute">${mc}/${S.plan.meals.length} meals</span></button>`;
+      }).join("")}
+    </section>
+  </div>`;
+}
+
+function renderMeTab() {
+  const P = S.profile || {}, T = S.plan.targets, sh = S.sheets || {}, rem = S.reminders || {}, cfg = S.aiConfig || {}, m = S.music || {};
+  return `<div class="view-enter">
+    <section class="card">
+      <div class="card-head">
+        <div><h2>${esc(P.name || "Athlete")}</h2><span class="card-head-sub">${esc((P.goals || []).join(", "))} · ${esc((P.equipment || []).join(" + "))}</span></div>
+        <button class="btn-soft btn-sm" data-action="edit-profile">Edit</button>
+      </div>
+      <div class="row" style="margin:6px 0 0"><span class="mute">Units</span><div style="display:flex;gap:4px"><button class="chip-btn ${S.units === "metric" ? "active" : ""}" data-action="set-units" data-units="metric">kg / cm</button><button class="chip-btn ${S.units === "imperial" ? "active" : ""}" data-action="set-units" data-units="imperial">lb / in</button></div></div>
+    </section>
+
+    <section class="card">
+      <h2>Live Theme Switcher (4 Themes)</h2>
+      <div class="theme-grid" style="margin-top:8px">${VT_THEMES.map(th => `<button class="theme-card ${S.theme === th.id ? "active" : ""}" data-action="set-theme" data-theme="${th.id}"><span class="theme-swatch" style="background:${th.swatch}"></span><div><strong>${th.name}</strong><small>${th.sub}</small></div></button>`).join("")}</div>
+    </section>
+
+    <section class="card">
+      <h2>AI Coach Personality &amp; Free API</h2>
+      <div class="eat-list" style="margin:8px 0">${VT_COACH_STYLES.map(c => `<button class="theme-card ${P.coachStyle === c.id ? "active" : ""}" data-action="set-coach-style" data-val="${c.id}"><span style="font-size:19px">${c.icon}</span><div><strong>${esc(c.name)}</strong><small>${esc(c.sub)}</small></div></button>`).join("")}</div>
+      <div class="field"><label class="field-label">Spring Boot Backend URL (optional)</label><input id="cfgBackend" type="url" placeholder="https://your-api.onrender.com or http://localhost:8080" value="${esc(cfg.backendUrl || "")}"></div>
+      <div class="field"><label class="field-label">BYO Free Gemini API Key (browser-only)</label><input id="cfgGemini" type="password" placeholder="AIza… (from aistudio.google.com, free tier)" value="${esc(cfg.geminiKey || "")}"><span class="field-hint">Stored ONLY on your device. Unlocks live AI Coach grilling &amp; Photo Food Lens even without a backend!</span></div>
+      <div class="row" style="margin:0"><button class="btn-primary btn-sm" data-action="save-ai-cfg">Save AI config</button><button class="btn-soft btn-sm" data-action="open-coach">Open AI Coach</button></div>
+    </section>
+
+    <section class="card">
+      <h2>Google Sheets Sync &amp; Excel (Free)</h2>
+      <small>7-tab schema: <code>Profile · MealPlan · WorkoutPlan · DailyLog · SetLogs · Measurements · AIHistory</code></small>
+      <div class="row row-wrap" style="margin-top:8px">
+        <button class="btn-primary btn-sm" data-action="sync-sheets">Sync Google Sheet</button>
+        <button class="btn-soft btn-sm" data-action="export-xlsx">Export Excel (.xlsx)</button>
+        ${sh.sheetUrl ? `<a href="${esc(sh.sheetUrl)}" target="_blank" rel="noopener"><button class="btn-sm">Open Sheet ↗</button></a>` : ""}
+      </div>
+      ${sh.lastSync ? `<small style="display:block;margin-top:6px">Last synced: ${new Date(sh.lastSync).toLocaleString()}</small>` : ""}
+    </section>
+
+    <section class="card">
+      <h2>Meal &amp; Water Reminders</h2>
+      <div class="two-col" style="margin-top:6px">${S.plan.meals.map(ml => `<div class="field" style="margin:0"><label class="field-label">${esc(ml.name)}</label><input type="time" data-rem-meal="${esc(ml.name)}" value="${esc(rem.meals?.[ml.name] || "12:00")}"></div>`).join("")}</div>
+      <div class="row" style="margin-top:10px"><button class="btn-soft btn-sm" data-action="enable-notifs">${rem.enabled ? "Notifications ON ✓" : "Enable browser alerts"}</button></div>
+    </section>
+
+    <section class="card">
+      <h2>Workout Music Companion</h2>
+      <div class="two-col" style="margin-top:6px">
+        <div class="field" style="margin:0"><label class="field-label">App</label><select id="musApp"><option value="spotify" ${m.app === "spotify" ? "selected" : ""}>Spotify</option><option value="apple" ${m.app === "apple" ? "selected" : ""}>Apple Music</option><option value="ytmusic" ${m.app === "ytmusic" ? "selected" : ""}>YouTube Music</option></select></div>
+        <div class="field" style="margin:0"><label class="field-label">Playlist Label</label><input id="musName" type="text" value="${esc(m.playlistName || "Gym Mix")}"></div>
+      </div>
+      <div class="field"><label class="field-label">Spotify Playlist Link (embedded player)</label><input id="musUrl" type="url" placeholder="https://open.spotify.com/playlist/..." value="${esc(m.url || "")}"></div>
+      <div class="field"><label class="field-label">Public YouTube Workout Mix URL (optional)</label><input id="musYt" type="url" placeholder="https://www.youtube.com/watch?v=... or playlist?list=..." value="${esc(m.ytUrl || "")}"></div>
+      <button class="btn-primary btn-sm" data-action="save-music">Save music</button>
+    </section>
+
+    <section class="card">
+      <h2>Daily Targets &amp; Backup</h2>
+      <div class="two-col" style="margin-top:6px">
+        <div class="field" style="margin:0"><label class="field-label">Calories</label><input type="number" data-target="k" value="${T.k}"></div>
+        <div class="field" style="margin:0"><label class="field-label">Protein (g)</label><input type="number" data-target="p" value="${T.p}"></div>
+      </div>
+      <div class="row row-wrap" style="margin-top:10px">
+        <button class="btn-primary btn-sm" data-action="save-targets">Save targets</button>
+        <button class="btn-sm" data-action="backup-file">Download JSON</button>
+        <button class="btn-soft btn-sm" data-action="load-demo">Load demo</button>
+        <button class="btn-danger btn-sm" data-action="reset-all">Reset</button>
+      </div>
+    </section>
+  </div>`;
+}
+
+// ---------- Draw ----------
+function draw() {
+  applyTheme();
+  const topbar = $("#topbar"), nav = $("#nav"), fab = $("#coachFab"), app = $("#app");
+  if (!S.profile || !S.plan || editingProfile) {
+    topbar.hidden = true; nav.hidden = true; fab.hidden = true;
+    app.innerHTML = renderOnboarding();
+    return;
+  }
+  topbar.hidden = false; nav.hidden = false; fab.hidden = false;
+  $("#greeting").textContent = `${greetingWord()}${S.profile.name ? ", " + S.profile.name : ""}`;
+  $("#streakPill").textContent = `🔥 ${calcStreak()}d`;
+
+  $("#navItems").innerHTML = TABS.map(t => `<button class="nav-btn ${tab === t ? "on" : ""}" data-tab="${t}">${NAV_SVG[t]}<span>${t}</span></button>`).join("");
+  requestAnimationFrame(positionNavPill);
+
+  if (tab === "Today") app.innerHTML = renderToday();
+  else if (tab === "Workout") app.innerHTML = renderWorkoutTab();
+  else if (tab === "Food") app.innerHTML = renderFoodTab();
+  else if (tab === "Progress") app.innerHTML = renderProgressTab();
+  else app.innerHTML = renderMeTab();
+
+  checkReminders();
+}
+
+// ---------- Modals ----------
+const openModal = html => { $("#modalSheet").innerHTML = html; $("#modalRoot").hidden = false; };
+const closeModal = () => { $("#modalRoot").hidden = true; $("#modalSheet").innerHTML = ""; };
+
+function openFormGuide(exId, label) {
+  const ex = findExercise(exId, S.customExercises); if (!ex) return;
+  const title = label || ex.name;
+  const yt = `https://www.youtube.com/results?search_query=${encodeURIComponent(title + " proper form")}`;
+  openModal(`
+    <div class="modal-head"><div><h2>${ex.vtaper ? "★ " : ""}${esc(title)}</h2><span class="card-head-sub">${esc(ex.category)} · ${esc(ex.muscle)} · Tempo ${esc(ex.tempo || "2-1-2")}</span></div><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div>
+    ${ex.img ? `<div class="pose-stage playing" id="poseStage"><img src="${ex.img}" alt="${esc(title)}" class="pose-img-main"><div class="pose-pulse-overlay"></div><span class="pose-phase-pill" id="posePhase">Animated Rep · Target Highlighted</span><button class="pose-toggle-btn" data-action="toggle-pose">Pause</button></div>` : ""}
+    <h3>Form Cues</h3><ul class="cue-list">${(ex.cues || ["Keep controlled tempo and full range of motion."]).map(c => `<li>${esc(c)}</li>`).join("")}</ul>
+    ${ex.mistakes ? `<div class="banner banner-warn" style="margin:8px 0"><strong>Avoid:</strong> ${esc(ex.mistakes)}</div>` : ""}
+    ${ex.breath ? `<div class="banner banner-info" style="margin:8px 0"><strong>Breathing:</strong> ${esc(ex.breath)}</div>` : ""}
+    <a href="${yt}" target="_blank" rel="noopener"><button class="btn-soft btn-block" style="margin-top:10px">Watch live video demos on YouTube ↗</button></a>`);
+}
+
+function openCoachModal() {
+  const msgs = S.aiHistory?.length ? S.aiHistory : [{ role: "ai", text: `Hi ${S.profile?.name || "there"}! Tell me your schedule, dislikes, or injuries—or ask what to eat for dinner!` }];
+  openModal(`
+    <div class="modal-head"><div><h2>✦ AI Coach</h2><span class="card-head-sub">${esc((VT_COACH_STYLES.find(c => c.id === S.profile?.coachStyle) || VT_COACH_STYLES[0]).name)}</span></div><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div>
+    <div class="chat-log" id="chatLog">${msgs.map(m => `<div class="chat-bubble ${m.role}">${esc(m.text)}</div>`).join("")}</div>
+    <div class="chip-grid" style="margin-bottom:8px">
+      <button class="chip-btn" data-action="coach-chip" data-text="What should I eat for high-protein dinner?">Dinner idea</button>
+      <button class="chip-btn" data-action="coach-chip" data-text="My weight stalled for 2 weeks, what should I change?">Weight stalled</button>
+      <button class="chip-btn" data-action="coach-chip" data-text="Grill me with questions to personalize my plan">Grill me</button>
+    </div>
+    <div class="row" style="margin:0">
+      <button class="icon-btn" data-action="coach-voice" title="Speak">🎤</button>
+      <input id="coachInput" type="text" placeholder="Ask anything or reply to coach…" style="flex:1">
+      <button class="btn-primary btn-sm" data-action="coach-send">Send</button>
+    </div>`);
+  setTimeout(() => { const cl = $("#chatLog"); if (cl) cl.scrollTop = cl.scrollHeight; }, 30);
+}
+
+function openLensModal() {
+  openModal(`
+    <div class="modal-head"><div><h2>📷 Photo Food Lens</h2><span class="card-head-sub">Snap your plate or pick a photo → AI estimates macros</span></div><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div>
+    <input type="file" id="lensFile" accept="image/*" capture="environment">
+    <div class="field"><input id="lensNote" type="text" placeholder="Optional note (e.g., home-made, less oil)"></div>
+    <div id="lensStatus" style="margin-top:6px"></div>`);
+}
+
+function openVoiceLogModal() {
+  openModal(`
+    <div class="modal-head"><div><h2>🎤 Ask AI to Log Meal</h2><span class="card-head-sub">Speak or type: "2 butter rotis, palak paneer and chai"</span></div><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div>
+    <div class="row" style="margin:0"><button class="btn-soft" data-action="voice-capture">🎤 Speak</button><input id="voiceText" type="text" placeholder="Type what you ate…" style="flex:1"></div>
+    <button class="btn-primary btn-block" style="margin-top:10px" data-action="voice-parse">Calculate &amp; Log</button>
+    <div id="voiceResult" style="margin-top:8px"></div>`);
+}
+
+function openLeftoverModal() {
+  const T = S.plan.targets, e = dayEaten(activeDay), remK = Math.max(0, Math.round(T.k - e[0])), remP = Math.max(0, Math.round(T.p - e[1]));
+  const list = suggestLeftoverMeal(remK, remP, S.profile?.diet);
+  openModal(`
+    <div class="modal-head"><div><h2>What Should I Eat?</h2><span class="card-head-sub">${remK} kcal · ${remP} g protein left today</span></div><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div>
+    <div class="eat-list">${list.map((s, i) => `<div class="eat-item" style="justify-content:space-between;align-items:center"><div><strong>${esc(s.name)}</strong><small class="tnum">${s.kcal} kcal · ${s.p} g protein</small></div><button class="btn-soft btn-sm" data-action="log-leftover" data-name="${esc(s.name)}" data-k="${s.kcal}" data-p="${s.p}">+ Log</button></div>`).join("")}</div>`);
+}
+
+function openExtraModal() {
+  openModal(`
+    <div class="modal-head"><div><h2>Add Extra Food</h2></div><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div>
+    <div class="chip-grid" style="margin-bottom:10px">${VT_QUICK_EXTRAS.map((x, i) => `<button class="select-chip" data-action="add-quick-extra" data-idx="${i}">+ ${esc(x.name)} (${x.kcal})</button>`).join("")}</div>
+    <div class="divider"></div>
+    <div class="field"><input id="exName" type="text" placeholder="Custom item name"></div>
+    <div class="two-col"><div class="field" style="margin:0"><input id="exK" type="number" placeholder="kcal"></div><div class="field" style="margin:0"><input id="exP" type="number" placeholder="Protein g"></div></div>
+    <button class="btn-primary btn-block" style="margin-top:10px" data-action="add-custom-extra">Add</button>`);
+}
+
+function openMusicModal() {
+  const m = S.music || {};
+  const sp = (m.url || "").match(/open\.spotify\.com\/(playlist|album|track)\/([a-zA-Z0-9]+)/);
+  const spUrl = sp ? `https://open.spotify.com/embed/${sp[1]}/${sp[2]}?utm_source=generator&theme=0` : "https://open.spotify.com/embed/playlist/37i9dQZF1DX76Wlfdnj7AP?utm_source=generator&theme=0";
+  const ytMatch = (m.ytUrl || "").match(/[?&]list=([a-zA-Z0-9_-]+)/) || (m.ytUrl || "").match(/(?:youtu\.be\/|v=)([a-zA-Z0-9_-]{11})/);
+  const ytEmbed = ytMatch ? (m.ytUrl.includes("list=") ? `https://www.youtube.com/embed/videoseries?list=${ytMatch[1]}` : `https://www.youtube.com/embed/${ytMatch[1]}`) : null;
+  openModal(`
+    <div class="modal-head"><div><h2>Workout Music</h2><span class="card-head-sub">100% Free Embeds &amp; Native Links</span></div><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div>
+    <div class="row row-wrap" style="margin:0 0 8px"><button class="btn-primary btn-sm" data-action="launch-music">Open Native App ↗</button><button class="btn-soft btn-sm" data-action="toggle-noise">∿ Focus Noise</button></div>
+    <iframe class="media-embed" src="${spUrl}" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture" loading="lazy"></iframe>
+    ${ytEmbed ? `<iframe class="media-embed" src="${ytEmbed}" allow="autoplay; encrypted-media; picture-in-picture" loading="lazy" style="height:180px"></iframe>` : `<small style="display:block;margin-top:8px">Paste a public YouTube playlist link in Me → Music to embed it here too!</small>`}`);
+}
+
+function openActiveWorkout() {
+  activeWorkoutOpen = true; awElapsed = 0;
+  clearInterval(awTimer);
+  awTimer = setInterval(() => {
+    awElapsed++;
+    const el = $("#awClock");
+    if (el) el.textContent = `${String(Math.floor(awElapsed / 60)).padStart(2, "0")}:${String(awElapsed % 60).padStart(2, "0")}`;
+  }, 1000);
+  renderActiveWorkoutOverlay();
+}
+
+function renderActiveWorkoutOverlay() {
+  const root = $("#activeWorkoutRoot");
+  if (!activeWorkoutOpen) { root.hidden = true; return; }
+  const { w } = currentWorkout(activeDay), wk = weekInfo(), rec = getDayRec(activeDay);
+  root.hidden = false;
+  root.innerHTML = `<div class="aw-inner">
+    <div class="card-head">
+      <div><span class="badge badge-acc">ACTIVE WORKOUT</span><h1 style="margin-top:4px">${esc(w?.title || "Session")}</h1></div>
+      <div style="text-align:right"><div class="aw-timer" id="awClock">${String(Math.floor(awElapsed / 60)).padStart(2, "0")}:${String(awElapsed % 60).padStart(2, "0")}</div><button class="btn-danger btn-sm" data-action="finish-active-workout">Finish ✓</button></div>
+    </div>
+    <section class="card">${renderWorkoutCards(rec, w, wk, true)}</section>
+  </div>`;
+}
+
+// ---------- Rest Timer ----------
+function startRest(sec = 75) {
+  clearInterval(restTimer); restTot = sec; restRem = sec; updateRest();
+  navigator.wakeLock?.request?.("screen").then(l => wakeLock = l).catch(() => {});
+  restTimer = setInterval(() => {
+    restRem--;
+    if (restRem <= 0) {
+      clearInterval(restTimer); restRem = 0; updateRest();
+      VT_UI.playChime(); navigator.vibrate?.([180, 80, 180]); toast("Rest done — crush the next set!");
+      wakeLock?.release?.().catch(() => {}); wakeLock = null;
+    } else updateRest();
+  }, 1000);
+}
+function updateRest() {
+  const bar = $("#restBar"); if (!bar) return;
+  if (restRem <= 0) { bar.hidden = true; return; }
+  bar.hidden = false;
+  $("#restTime").textContent = `${String(Math.floor(restRem / 60)).padStart(2, "0")}:${String(restRem % 60).padStart(2, "0")}`;
+  $("#restBarProgress").style.width = `${Math.min(100, (restRem / Math.max(1, restTot)) * 100)}%`;
+}
+
+// ---------- Events ----------
+document.addEventListener("click", async e => {
+  const tb = e.target.closest("[data-tab]");
+  if (tb) { tab = tb.dataset.tab; draw(); window.scrollTo({ top: 0 }); return; }
+
+  const btn = e.target.closest("[data-action]");
+  if (!btn) return;
+  const act = btn.dataset.action;
+
+  if (act === "close-modal") return closeModal();
+  if (act === "dismiss-reminder") { dismissedReminderKey = btn.dataset.key; $("#reminderBanner").hidden = true; return; }
+  if (act === "quick-water") { getDayRec(isoDate()).water = Math.min(10, (getDayRec(isoDate()).water || 0) + 1); saveDB(); draw(); toast("+1 glass logged! 💧"); return; }
+  if (act === "cycle-theme") {
+    const ids = VT_THEMES.map(x => x.id); S.theme = ids[(ids.indexOf(S.theme) + 1) % ids.length];
+    saveDB(); applyTheme(); toast(`Theme: ${VT_THEMES.find(x => x.id === S.theme).name}`); return;
+  }
+  if (act === "set-theme") { S.theme = btn.dataset.theme; saveDB(); draw(); return; }
+  if (act === "set-units") { S.units = btn.dataset.units; saveDB(); draw(); return; }
+  if (act === "set-wmode") { S.workoutMode = btn.dataset.mode; saveDB(); draw(); return; }
+  if (act === "set-coach-style") { S.profile.coachStyle = btn.dataset.val; saveDB(); toast("Coach style updated!"); draw(); return; }
+  if (act === "pick-ob-coach") { draftProfile.coachStyle = btn.dataset.val; draw(); return; }
+  if (act === "jump-date") { activeDay = btn.dataset.date; draw(); return; }
+  if (act === "open-history-day") { activeDay = btn.dataset.date; tab = "Today"; draw(); window.scrollTo({ top: 0 }); return; }
+  if (act === "goto-workout") { tab = "Workout"; draw(); window.scrollTo({ top: 0 }); return; }
+  if (act === "set-range") { progressRange = Number(btn.dataset.range); draw(); return; }
+  if (act === "open-guide") return openFormGuide(btn.dataset.ex, btn.dataset.label);
+  if (act === "toggle-pose") {
+    const st = $("#poseStage"), playing = st.classList.toggle("playing");
+    btn.textContent = playing ? "Pause" : "Play";
+    $("#posePhase").textContent = playing ? "Animated Rep · Target Highlighted" : "Paused";
+    return;
+  }
+  if (act === "open-coach") return openCoachModal();
+  if (act === "open-lens") return openLensModal();
+  if (act === "open-voice-log") return openVoiceLogModal();
+  if (act === "open-leftover") return openLeftoverModal();
+  if (act === "open-extra") return openExtraModal();
+  if (act === "open-music") return openMusicModal();
+  if (act === "launch-music") {
+    const m = S.music || {};
+    const url = m.url || m.ytUrl || (m.app === "apple" ? "https://music.apple.com/search?term=workout" : m.app === "ytmusic" ? "https://music.youtube.com/search?q=workout" : "https://open.spotify.com/search/workout");
+    window.open(url, "_blank", "noopener"); return;
+  }
+  if (act === "toggle-noise") { const on = VT_UI.toggleBrownNoise(); toast(on ? "Focus brown noise ON" : "Brown noise OFF"); return; }
+  if (act === "rest-preset") return startRest(Number(btn.dataset.sec));
+  if (act === "rest-adjust") { restRem = Math.max(0, restRem + Number(btn.dataset.delta)); restTot = Math.max(restTot, restRem); updateRest(); return; }
+  if (act === "rest-stop") { clearInterval(restTimer); restRem = 0; updateRest(); return; }
+  if (act === "start-active-workout") return openActiveWorkout();
+  if (act === "finish-active-workout") {
+    activeWorkoutOpen = false; clearInterval(awTimer); $("#activeWorkoutRoot").hidden = true;
+    VT_UI.confetti(65); VT_UI.playChime(); draw(); toast("Workout crushed! 🔥"); return;
+  }
+
+  // Onboarding
+  if (act === "toggle-multi") {
+    const f = btn.dataset.field, v = btn.dataset.val;
+    let l = [...(draftProfile[f] || [])];
+    if (f === "allergies") l = v === "none" ? ["none"] : l.filter(x => x !== "none").includes(v) ? l.filter(x => x !== v) : [...l.filter(x => x !== "none"), v];
+    else l = l.includes(v) ? l.filter(x => x !== v) : [...l, v];
+    if (!l.length) l = f === "allergies" ? ["none"] : [v];
+    draftProfile[f] = l; draw(); return;
+  }
+  if (act === "ob-next") { onboardStep = Math.min(3, onboardStep + 1); draw(); window.scrollTo({ top: 0 }); return; }
+  if (act === "ob-prev") { onboardStep = Math.max(1, onboardStep - 1); draw(); return; }
+  if (act === "ob-cancel") { editingProfile = false; draftProfile = null; draw(); return; }
+  if (act === "ob-finish" || act === "ob-save-only") {
+    const P = { ...draftProfile, age: +draftProfile.age || 24, cm: +draftProfile.cm || 175, kg: +draftProfile.kg || 75, tw: +draftProfile.tw || 70, days: +draftProfile.days || 5 };
+    if (S.profile && S.plan) S.prev = { profile: structuredClone(S.profile), plan: structuredClone(S.plan) };
+    S.profile = P;
+    if (act === "ob-finish" || !S.plan) S.plan = generatePlan(P);
+    editingProfile = false; draftProfile = null; onboardStep = 1; tab = "Today";
+    saveDB(); draw(); VT_UI.confetti(40); toast(`Welcome${P.name ? ", " + P.name : ""}!`); return;
+  }
+  if (act === "load-demo") {
+    S = createDemoState(); editingProfile = false; draftProfile = null; activeDay = isoDate(); tab = "Today";
+    saveDB(); draw(); VT_UI.confetti(48); toast("Demo data loaded!"); return;
+  }
+  if (act === "edit-profile") { editingProfile = true; onboardStep = 1; draftProfile = null; draw(); return; }
+
+  // Food actions
+  if (act === "swap-food") { const r = getDayRec(); if (!btn.dataset.food) delete r.swaps[btn.dataset.key]; else r.swaps[btn.dataset.key] = btn.dataset.food; saveDB(); draw(); return; }
+  if (act === "switch-region") { S.profile.region = btn.dataset.region; S.plan = generatePlan(S.profile); saveDB(); draw(); toast("Regional plan updated!"); return; }
+  if (act === "add-quick-extra") { getDayRec().extras.push({ ...VT_QUICK_EXTRAS[Number(btn.dataset.idx)] }); saveDB(); closeModal(); draw(); toast("Logged!"); return; }
+  if (act === "add-custom-extra") {
+    const k = Number($("#exK").value) || 0; if (k <= 0) return toast("Enter calories.");
+    getDayRec().extras.push({ name: $("#exName").value.trim() || "Extra", kcal: k, p: Number($("#exP").value) || 0, c: 0, f: 0, fib: 0 });
+    saveDB(); closeModal(); draw(); toast("Added!"); return;
+  }
+  if (act === "log-leftover") { getDayRec().extras.push({ name: btn.dataset.name, kcal: +btn.dataset.k, p: +btn.dataset.p, c: 0, f: 0, fib: 0 }); saveDB(); closeModal(); draw(); toast("Logged suggestion!"); return; }
+  if (act === "del-extra") { getDayRec().extras.splice(Number(btn.dataset.idx), 1); saveDB(); draw(); return; }
+  if (act === "set-water") { const r = getDayRec(), v = Number(btn.dataset.val); r.water = r.water === v ? v - 1 : v; saveDB(); draw(); return; }
+  if (act === "toggle-supp") { const r = getDayRec(); r.supps[btn.dataset.id] = !r.supps[btn.dataset.id]; saveDB(); draw(); return; }
+  if (act === "bump-steps") { const r = getDayRec(); r.steps = String((Number(r.steps) || 0) + Number(btn.dataset.delta)); saveDB(); if ($("#logSteps")) $("#logSteps").value = r.steps; return; }
+  if (act === "toggle-fast") {
+    S.fasting.active = !S.fasting.active;
+    S.fasting.startIso = S.fasting.active ? new Date().toISOString() : null;
+    saveDB(); draw(); toast(S.fasting.active ? "Fasting timer started!" : "Fast ended — enjoy your meal!"); return;
+  }
+
+  // Custom Food & Exercise
+  if (act === "open-add-food") return openModal(`<div class="modal-head"><h2>Add Custom Food</h2><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div><div class="field"><input id="cfN" type="text" placeholder="Food name (per 100 g/ml)"></div><div class="two-col"><input id="cfK" type="number" placeholder="kcal"><input id="cfP" type="number" placeholder="Protein g"><input id="cfC" type="number" placeholder="Carbs g"><input id="cfF" type="number" placeholder="Fat g"></div><button class="btn-primary btn-block" style="margin-top:10px" data-action="save-custom-food">Save Food</button>`);
+  if (act === "save-custom-food") {
+    const n = $("#cfN").value.trim(); if (!n) return toast("Enter food name.");
+    S.customFoods[n] = { m: [+$("#cfK").value || 0, +$("#cfP").value || 0, +$("#cfC").value || 0, +$("#cfF").value || 0, 0], unit: "g", swaps: [] };
+    saveDB(); closeModal(); draw(); toast("Custom food saved!"); return;
+  }
+  if (act === "open-custom-ex") return openModal(`<div class="modal-head"><h2>Add Custom Exercise</h2><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div><div class="field"><input id="ceN" type="text" placeholder="e.g., Cable Fly / Bulgarian Split Squat"></div><div class="two-col"><input id="ceM" type="text" placeholder="Muscle (Chest)"><input id="ceS" type="number" value="3" placeholder="Sets"><input id="ceR" type="text" value="10-12" placeholder="Reps"></div><button class="btn-primary btn-block" style="margin-top:10px" data-action="save-custom-ex">Add to Today's Workout</button>`);
+  if (act === "save-custom-ex") {
+    const name = $("#ceN").value.trim(); if (!name) return toast("Enter name.");
+    const id = "cust_" + Date.now();
+    S.customExercises.push({ id, name, category: "Custom", muscle: $("#ceM").value.trim() || "Full body", defaultSets: +$("#ceS").value || 3, defaultReps: $("#ceR").value.trim() || "10-12", tempo: "2-1-2", cues: ["Focus on controlled reps and full range of motion."] });
+    const { dow } = currentWorkout(activeDay);
+    if (S.plan.workouts[dow]) S.plan.workouts[dow].items.push({ id, name, sets: +$("#ceS").value || 3, reps: $("#ceR").value.trim() || "10-12", restSec: 75, tempo: "2-1-2", vtaper: false, category: "Custom" });
+    saveDB(); closeModal(); draw(); toast("Exercise added!"); return;
+  }
+  if (act === "swap-exercise") {
+    const idx = Number(btn.dataset.idx), { dow } = currentWorkout(activeDay);
+    const alts = VT_EXERCISES.filter(x => x.id !== S.plan.workouts[dow].items[idx].id).slice(0, 6);
+    return openModal(`<div class="modal-head"><h2>Swap Exercise</h2><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div><div class="eat-list">${alts.map(a => `<button class="theme-card" data-action="confirm-swap-ex" data-dow="${dow}" data-idx="${idx}" data-id="${a.id}"><div><strong>${esc(a.name)}</strong><small>${esc(a.muscle)}</small></div></button>`).join("")}</div>`);
+  }
+  if (act === "confirm-swap-ex") {
+    const ex = findExercise(btn.dataset.id);
+    const slot = S.plan.workouts[btn.dataset.dow].items[Number(btn.dataset.idx)];
+    Object.assign(slot, { id: ex.id, name: ex.name, vtaper: ex.vtaper, category: ex.category });
+    saveDB(); closeModal(); draw(); toast(`Swapped to ${ex.name}`); return;
+  }
+
+  // AI Coach & Voice
+  if (act === "coach-chip") { $("#coachInput").value = btn.dataset.text; }
+  if (act === "coach-send" || act === "coach-chip") {
+    const inp = $("#coachInput"), txt = inp.value.trim(); if (!txt) return;
+    inp.value = "";
+    S.aiHistory ||= []; S.aiHistory.push({ role: "user", text: txt });
+    const log = $("#chatLog"); log.innerHTML += `<div class="chat-bubble user">${esc(txt)}</div><div class="chat-bubble ai" id="aiTyping">Thinking…</div>`;
+    log.scrollTop = log.scrollHeight;
+    const reply = await VT_AI.chat(S.aiHistory, S);
+    S.aiHistory.push({ role: "ai", text: reply.text });
+    saveDB();
+    const tp = $("#aiTyping"); if (tp) { tp.id = ""; tp.textContent = reply.text; }
+    log.scrollTop = log.scrollHeight;
+    return;
+  }
+  if (act === "coach-voice") { VT_AI.startVoice(t => { if ($("#coachInput")) $("#coachInput").value = t; toast(`Heard: "${t}"`); }, toast); return; }
+  if (act === "voice-capture") { VT_AI.startVoice(t => { if ($("#voiceText")) $("#voiceText").value = t; toast("Got it! Tap Calculate & Log."); }, toast); return; }
+  if (act === "voice-parse") {
+    const txt = $("#voiceText").value.trim(); if (!txt) return toast("Type or speak your meal first.");
+    const res = await VT_AI.parseFoodText(txt, S);
+    res.items.forEach(it => getDayRec().extras.push(it));
+    saveDB(); closeModal(); draw(); toast(`Logged ${res.items.length} item(s) via ${res.source}!`); return;
+  }
+
+  // Settings / Sync / Backup
+  if (act === "save-ai-cfg") { S.aiConfig = { backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() }; saveDB(); toast("AI config saved locally!"); return; }
+  if (act === "save-music") { S.music = { app: $("#musApp").value, playlistName: $("#musName").value.trim() || "Gym Mix", url: $("#musUrl").value.trim(), ytUrl: $("#musYt").value.trim() }; saveDB(); toast("Music saved!"); return; }
+  if (act === "save-targets") { $$("[data-target]").forEach(el => S.plan.targets[el.dataset.target] = Math.max(0, +el.value || 0)); saveDB(); draw(); toast("Targets updated!"); return; }
+  if (act === "enable-notifs") {
+    if ("Notification" in window) {
+      const p = await Notification.requestPermission();
+      S.reminders.enabled = p === "granted"; saveDB(); draw();
+      toast(p === "granted" ? "Browser reminders enabled!" : "Permission blocked — in-app banners stay active.");
+    } else toast("Browser notifications not supported here.");
+    return;
+  }
+  if (act === "export-xlsx") { try { await VT_SHEETS.exportExcel(S); toast("7-tab Excel exported!"); } catch (err) { toast(String(err)); } return; }
+  if (act === "sync-sheets") {
+    try { const r = await VT_SHEETS.syncToGoogleSheets(S); S.sheets = { connected: true, sheetUrl: r.sheetUrl || S.sheets.sheetUrl, lastSync: new Date().toISOString() }; saveDB(); draw(); toast("Synced to Google Sheets!"); }
+    catch (err) { toast(err.message); }
+    return;
+  }
+  if (act === "backup-file") {
+    S.lastBackup = new Date().toISOString(); saveDB();
+    const url = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a"); a.href = url; a.download = `vtaper-backup-${isoDate()}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000); toast("JSON backup downloaded!"); return;
+  }
+  if (act === "reset-all") {
+    if (btn.dataset.sure === "1") { S = { ...S, profile: null, plan: null, days: {}, photos: [], aiHistory: [] }; saveDB(); editingProfile = false; onboardStep = 1; draftProfile = null; draw(); }
+    else { btn.dataset.sure = "1"; btn.textContent = "Tap again to wipe"; }
+  }
+});
+
+// Autosave inputs cleanly without redrawing DOM or dropping focus!
+document.addEventListener("input", e => {
+  const t = e.target;
+  if (t.id === "compareRange") {
+    compareSlider = Number(t.value);
+    if ($("#photoAfterWrap")) $("#photoAfterWrap").style.width = `${compareSlider}%`;
+    if ($("#photoSliderLine")) $("#photoSliderLine").style.left = `${compareSlider}%`;
+    return;
+  }
+  if (t.dataset.ob && draftProfile) { draftProfile[t.dataset.ob] = t.value; return; }
+  if (t.dataset.log) { getDayRec()[t.dataset.log] = t.value; saveDB(); return; }
+  if (t.dataset.remMeal) { S.reminders.meals ||= {}; S.reminders.meals[t.dataset.remMeal] = t.value; saveDB(); return; }
+  if (t.dataset.setField) {
+    const r = getDayRec(); r.exLogs[t.dataset.ex] ||= []; r.exLogs[t.dataset.ex][+t.dataset.s] ||= { reps: "", load: "", done: false };
+    r.exLogs[t.dataset.ex][+t.dataset.s][t.dataset.setField] = t.value; saveDB(); return;
+  }
+  if (t.dataset.baseQty) {
+    const [i, j] = t.dataset.baseQty.split("-").map(Number);
+    S.plan.meals[i].items[j].q = Math.max(0, +t.value || 0); saveDB();
+    const mt = S.plan.meals[i].items.reduce((a, it) => a.map((v, k) => v + foodMac(it.f, it.q)[k]), [0, 0, 0, 0, 0]);
+    if ($(`#mealSum-${i}`)) $(`#mealSum-${i}`).textContent = `${Math.round(mt[0])} kcal · P ${Math.round(mt[1])}g · C ${Math.round(mt[2])}g · F ${Math.round(mt[3])}g`;
+    const tot = dayPlanTot();
+    if ($("#fpKcal")) $("#fpKcal").textContent = Math.round(tot[0]);
+    if ($("#fpProt")) $("#fpProt").textContent = Math.round(tot[1]) + "g";
+    if ($("#fpCarb")) $("#fpCarb").textContent = Math.round(tot[2]) + "g";
+  }
+});
+
+document.addEventListener("change", async e => {
+  const t = e.target;
+  if (t.id === "datePicker") { activeDay = t.value || isoDate(); draw(); return; }
+  if (t.dataset.ob && draftProfile) { draftProfile[t.dataset.ob] = t.value; if (onboardStep === 3) draw(); return; }
+  if (t.dataset.actionSelect === "swap-workout") { getDayRec().workoutDow = +t.value; saveDB(); draw(); return; }
+  if (t.dataset.actionSelect === "pick-lift") { selectedLiftId = t.value; draw(); return; }
+  if (t.dataset.mealCheck !== undefined) {
+    const i = +t.dataset.mealCheck, r = getDayRec(); r.mealChecks[i] = t.checked;
+    S.plan.meals[i].items.forEach((_, j) => r.itemChecks[`${i}-${j}`] = t.checked);
+    saveDB();
+    if (t.checked && S.plan.meals.every((_, k) => r.mealChecks[k])) { VT_UI.confetti(55); toast("All meals complete! 🎉"); }
+    draw(); return;
+  }
+  if (t.dataset.itemCheck) {
+    const r = getDayRec(); r.itemChecks[t.dataset.itemCheck] = t.checked;
+    const mi = +t.dataset.itemCheck.split("-")[0];
+    r.mealChecks[mi] = S.plan.meals[mi].items.every((_, j) => !!r.itemChecks[`${mi}-${j}`]);
+    saveDB(); draw(); return;
+  }
+  if (t.dataset.dayQty) { const r = getDayRec(); if (t.value === "") delete r.qtyOv[t.dataset.dayQty]; else r.qtyOv[t.dataset.dayQty] = Math.max(0, +t.value); saveDB(); draw(); return; }
+  if (t.dataset.setDone) {
+    const r = getDayRec(), exId = t.dataset.setDone, s = +t.dataset.s;
+    r.exLogs[exId] ||= []; r.exLogs[exId][s] ||= { reps: "", load: "", done: false }; r.exLogs[exId][s].done = t.checked;
+    if (t.checked && !r.exLogs[exId][s].reps) { const p = getLastEx(exId)?.sets?.[s]; if (p?.reps) r.exLogs[exId][s].reps = p.reps; if (p?.load && !r.exLogs[exId][s].load) r.exLogs[exId][s].load = p.load; }
+    saveDB();
+    if (t.checked && +t.dataset.rest > 0) startRest(+t.dataset.rest);
+    if (activeWorkoutOpen) renderActiveWorkoutOverlay(); else draw();
+    return;
+  }
+  if (t.id === "lensFile" && t.files[0]) {
+    const st = $("#lensStatus"); st.innerHTML = `<div class="banner banner-info" style="margin:0">Analyzing plate…</div>`;
+    const file = t.files[0], reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const b64 = String(reader.result).split(",")[1];
+        const res = await VT_AI.analyzeFoodImage(b64, file.type || "image/jpeg", $("#lensNote").value, S);
+        res.items.forEach(it => getDayRec().extras.push(it));
+        saveDB(); closeModal(); draw(); VT_UI.confetti(30); toast(`Logged ${res.items.length} item(s) via ${res.source}!`);
+      } catch (err) {
+        st.innerHTML = `<div class="banner banner-warn" style="margin:0">${esc(err.message)}</div>`;
+      }
+    };
+    reader.readAsDataURL(file);
+    return;
+  }
+  if (t.id === "photoInput" && t.files[0]) {
+    const fr = new FileReader();
+    fr.onload = () => {
+      S.photos ||= []; S.photos.push({ date: isoDate(), data: fr.result });
+      saveDB(); draw(); toast("Progress photo saved locally!");
+    };
+    fr.readAsDataURL(t.files[0]);
+  }
+});
+
+// Tactile swipe-right on meals to mark eaten
+let sx = 0, sy = 0, swipeEl = null;
+document.addEventListener("touchstart", e => {
+  const m = e.target.closest("[data-swipe-meal]");
+  if (!m) return;
+  sx = e.touches[0].clientX; sy = e.touches[0].clientY; swipeEl = m;
+}, { passive: true });
+document.addEventListener("touchend", e => {
+  if (!swipeEl) return;
+  const dx = e.changedTouches[0].clientX - sx, dy = Math.abs(e.changedTouches[0].clientY - sy);
+  if (dx > 72 && dy < 40) {
+    const i = +swipeEl.dataset.swipeMeal, r = getDayRec();
+    r.mealChecks[i] = !r.mealChecks[i];
+    S.plan.meals[i].items.forEach((_, j) => r.itemChecks[`${i}-${j}`] = r.mealChecks[i]);
+    navigator.vibrate?.(30); saveDB(); draw(); toast(r.mealChecks[i] ? "Meal marked eaten ✓" : "Meal unchecked");
+  }
+  swipeEl = null;
+}, { passive: true });
+
+window.addEventListener("resize", positionNavPill);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#modalRoot").hidden) closeModal(); });
+
+// ---------- Boot ----------
+(async () => {
+  try {
+    db = await openDB();
+    const saved = await loadDB();
+    if (saved) S = { ...S, ...saved };
+  } catch (_) {}
+  navigator.serviceWorker?.register("sw.js").catch(() => {});
+  navigator.storage?.persist?.().catch(() => {});
+  draw();
+  setInterval(checkReminders, 60000);
+})();

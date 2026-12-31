@@ -1,0 +1,20 @@
+{
+  "name": "V-Taper — AI Physique & Nutrition Coach",
+  "short_name": "V-Taper",
+  "description": "Free, local-first V-Taper tracker with 4 themes, Gemini AI Coach, Photo Food Lens, Google Sheets sync, and progressive overload workouts.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1814",
+  "theme_color": "#0a7c5f",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Start Workout", "short_name": "Workout", "url": "./#workout", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Snap Food Lens", "short_name": "Food Lens", "url": "./#lens", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Progress & V-Taper", "short_name": "Progress", "url": "./#progress", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ]
+}
