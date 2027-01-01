@@ -22,7 +22,7 @@ springdoc:
 
 vtaper:
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8080,http://127.0.0.1:8080,http://127.0.0.1:8765,https://*.netlify.app}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:https://vtaperapp.netlify.app,http://localhost:8080,http://127.0.0.1:8080,http://127.0.0.1:8765,https://*.netlify.app}
   gemini:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-3.5-flash-lite}

@@ -1,4 +1,4 @@
-const CACHE_NAME = "vtaper-v3-shell-10";
+const CACHE_NAME = "vtaper-v3-shell-11";
 const SHELL_ASSETS = [
   "./",
   "index.html",

@@ -17,6 +17,6 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ALLOWED_ORIGINS
-        value: https://*.netlify.app,http://localhost:8080,http://127.0.0.1:8765
+        value: https://vtaperapp.netlify.app,https://*.netlify.app,http://localhost:8080,http://127.0.0.1:8765
       - key: RATE_LIMIT_PER_MIN
         value: "20"

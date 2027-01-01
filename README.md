@@ -1,11 +1,14 @@
 # V-Taper 3.0 — AI Physique & Nutrition Platform
 
+[![Live App](https://img.shields.io/badge/Live%20App-Netlify-00C7B7?logo=netlify&logoColor=white)](https://vtaperapp.netlify.app)
+[![Live API](https://img.shields.io/badge/Live%20API-Swagger%20UI-85EA2D?logo=swagger&logoColor=111)](https://vtaper-coach-api.onrender.com/swagger-ui.html)
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](backend/)
 [![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F?logo=springboot&logoColor=white)](backend/)
-[![Gemini 4 Hydrogen](https://img.shields.io/badge/AI-Gemini%204%20Hydrogen-4285F4?logo=googlegemini&logoColor=white)](https://aistudio.google.com/apikey)
-[![PWA](https://img.shields.io/badge/Frontend-Offline--First%20PWA-0a7c5f)](frontend/)
+[![Gemini AI](https://img.shields.io/badge/AI-Gemini%203.5%20Flash--Lite%20%2B%204%20Hydrogen-4285F4?logo=googlegemini&logoColor=white)](https://aistudio.google.com/apikey)
 [![Cost](https://img.shields.io/badge/Stack-100%25%20Free-10b981)](#)
+
+**Live App:** [https://vtaperapp.netlify.app](https://vtaperapp.netlify.app) · **Live API (Swagger UI):** [https://vtaper-coach-api.onrender.com/swagger-ui.html](https://vtaper-coach-api.onrender.com/swagger-ui.html)
 
 A **100% free, local-first V-Taper fitness & nutrition platform** combining a responsive, spring-animated **Netlify PWA** (`frontend/`) with a production-style **Java 21 + Spring Boot 3.4** companion REST API (`backend/`).
 
@@ -14,8 +17,9 @@ A **100% free, local-first V-Taper fitness & nutrition platform** combining a re
 ## Highlights
 
 ### Frontend PWA (`frontend/`) — Responsive Sidebar + Mobile Tab Bar
+- **Real-World Onboarding (Google Login + Grind Q&A):** Start with 1-tap **Continue with Google** (or **Skip login**) followed by a quick on-screen **Grind Q&A** (workout duration, joint pain, sleep, shift/food notes) that tailors your plan before entering the main app—and auto-saves a 7-tab Sheet directly inside your Google Drive (`drive.file` scope).
 - **4 Live Switchable Themes:** *Mint Spring*, *Bold Obsidian*, *Warm Sage*, and *Frosted Glass* with spring physics, sliding active tab pill, confetti celebrations, haptics, and `prefers-reduced-motion` support.
-- **Full AI Grill-to-Plan Coach:** 3 personas (*Supportive Bro-Coach*, *Strict Science Coach*, *Cute Habit Buddy*). Chat via **Gemini 4 Hydrogen / 3.5 Flash-Lite** (free tier), Spring Boot API, or smart offline coach. Answer 2 quick "Grill me" rounds and preview + apply updated **macro targets, weekly workout split, and regional meal plan**—with 1-tap **Undo AI plan** safety!
+- **Full AI Grill-to-Plan Coach:** 3 personas (*Supportive Bro-Coach*, *Strict Science Coach*, *Cute Habit Buddy*). Runs fast via **Gemini 3.5 Flash-Lite** with automatic fallback to **Gemini 4 Hydrogen (`thinkingLevel: LOW`)** on HTTP `503`/`429`/`404`—plus offline smart coach. Preview & apply updated **macro targets, weekly workout split, and regional meal plan**, with 1-tap **Undo AI plan** safety!
 - **Photo Food Lens & Voice Logging:** Snap your plate (compressed Vision upload + editable review-before-log) or speak/type meals (*"2 butter rotis, palak paneer and chai"*) using the Web Speech API.
 - **Regional Indian Food Packs:** Switch cleanly between *North*, *South*, *West*, *East*, and *PG / No-Cook* high-protein presets with allergy-safe multi-select swaps and a *"What should I eat?"* leftover-macro dinner suggester.
 - **Active Workout Mode & Real-Human Demos:** Full-screen focus view, **Gym vs Home** toggle, superset tags & tempo cues, **PR flame detector**, **1-tap exercise swap**, **14 public-domain 2-frame Start/Peak photo demos** ([`free-exercise-db`](https://github.com/yuhonas/free-exercise-db), Unlicense — bundled offline in `assets/demos/`), rest timer with chime & **brown noise** focus audio, and free **Spotify / YouTube Music / YouTube** embeds.
@@ -24,9 +28,9 @@ A **100% free, local-first V-Taper fitness & nutrition platform** combining a re
 
 ### Backend API (`backend/`) — Java 21 & Spring Boot 3.4
 - **Immutable Java `record` DTOs** with Jakarta Bean Validation & structured `@RestControllerAdvice` `ApiError` responses.
-- **Server-side Gemini 4 Hydrogen client** (`RestClient`, `x-goog-api-key` header, structured JSON mode) keeping `GEMINI_API_KEY` off the browser—protected by a **proxy-aware sliding-window per-client rate limiter** (`X-Forwarded-For` + `forward-headers-strategy: native`).
-- **One-Click Free Render Deployment:** Root [`render.yaml`](render.yaml) Blueprint builds `backend/Dockerfile`, configures health checks (`/api/health`), auto-generates `JWT_SECRET`, and redirects `/` → **`/swagger-ui.html`**.
-- **Stateless Spring Security**, HMAC-SHA256 **JWT service** (`JJWT`), **Actuator health**, **multi-stage Alpine Dockerfile**, **12 JUnit 5 + MockMvc tests**, and **GitHub Actions CI**.
+- **Server-side Gemini client with auto-fallback** (`RestClient`, `x-goog-api-key` header, `gemini-3.5-flash-lite` default + `gemini-4-hydrogen` `LOW` thinking fallback) keeping `GEMINI_API_KEY` off the browser—protected by a **proxy-aware sliding-window per-client rate limiter** (`X-Forwarded-For` + `forward-headers-strategy: native`).
+- **One-Click Free Render Deployment:** Root [`render.yaml`](render.yaml) Blueprint builds `backend/Dockerfile` (`${PORT:-8080}` health check), configures `/api/health`, auto-generates `JWT_SECRET`, and redirects `/` → **`/swagger-ui.html`**.
+- **Stateless Spring Security**, HMAC-SHA256 **JWT service** (`JJWT`), **Actuator health**, **multi-stage Alpine Dockerfile**, **13 JUnit 5 + MockMvc + full `@SpringBootTest` tests**, and **GitHub Actions CI**.
 
 ## API Endpoints
 
