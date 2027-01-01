@@ -21,6 +21,9 @@ import java.util.Map;
  */
 @Service
 public class GeminiClientService {
+    private static final String DEFAULT_FAST_MODEL = "gemini-3.5-flash-lite";
+    private static final String FALLBACK_MODEL = "gemini-4-hydrogen";
+
     private final RestClient restClient;
     private final GeminiProperties props;
     private final ObjectMapper mapper;
@@ -36,7 +39,7 @@ public class GeminiClientService {
     }
 
     public String getModel() {
-        return (props.model() == null || props.model().isBlank()) ? "gemini-4-hydrogen" : props.model().trim();
+        return (props.model() == null || props.model().isBlank()) ? DEFAULT_FAST_MODEL : props.model().trim();
     }
 
     public CoachChatResponse chat(CoachChatRequest req) {
@@ -51,8 +54,8 @@ public class GeminiClientService {
                         req.systemPrompt() == null ? "You are a helpful V-Taper fitness coach." : req.systemPrompt()))),
                 "contents", contents
         );
-        String text = invokeGemini(body);
-        return new CoachChatResponse(text, getModel());
+        ModelReply reply = invokeGeminiWithFallback(body);
+        return new CoachChatResponse(reply.text(), reply.model());
     }
 
     public FoodItemsResponse parseMealText(String mealText) {
@@ -63,8 +66,8 @@ public class GeminiClientService {
                 "generationConfig", Map.of("responseMimeType", "application/json"),
                 "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt))))
         );
-        String raw = invokeGemini(body);
-        return new FoodItemsResponse(parseItemsJson(raw), getModel());
+        ModelReply reply = invokeGeminiWithFallback(body);
+        return new FoodItemsResponse(parseItemsJson(reply.text()), reply.model());
     }
 
     public FoodItemsResponse analyzeFoodPhoto(FoodLensRequest req) {
@@ -79,8 +82,8 @@ public class GeminiClientService {
                         Map.of("inline_data", Map.of("mime_type", req.mimeType(), "data", req.imageBase64()))
                 )))
         );
-        String raw = invokeGemini(body);
-        return new FoodItemsResponse(parseItemsJson(raw), getModel() + "-vision");
+        ModelReply reply = invokeGeminiWithFallback(body);
+        return new FoodItemsResponse(parseItemsJson(reply.text()), reply.model() + "-vision");
     }
 
     private void ensureKey() {
@@ -89,30 +92,66 @@ public class GeminiClientService {
         }
     }
 
-    private String invokeGemini(Map<String, Object> body) {
-        String uri = props.baseUrl() + "/models/" + getModel() + ":generateContent";
-        try {
-            String json = restClient.post()
-                    .uri(uri)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .header("x-goog-api-key", props.apiKey())
-                    .body(body)
-                    .retrieve()
-                    .body(String.class);
-            JsonNode root = mapper.readTree(json);
-            return root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("");
-        } catch (RestClientResponseException ex) {
-            int code = ex.getStatusCode().value();
-            if (code == 429) {
-                throw new RateLimitExceededException("Gemini free-tier quota temporarily busy (429). Retry shortly.");
+    private record ModelReply(String text, String model) {}
+
+    private ModelReply invokeGeminiWithFallback(Map<String, Object> baseBody) {
+        String primary = getModel();
+        String secondary = primary.equals(DEFAULT_FAST_MODEL) ? FALLBACK_MODEL : DEFAULT_FAST_MODEL;
+        List<String> candidates = List.of(primary, secondary);
+
+        int lastStatus = 500;
+        for (int i = 0; i < candidates.size(); i++) {
+            String model = candidates.get(i);
+            try {
+                Map<String, Object> body = prepareBodyForModel(baseBody, model);
+                String text = invokeSingle(model, body);
+                return new ModelReply(text, model);
+            } catch (RestClientResponseException ex) {
+                int code = ex.getStatusCode().value();
+                lastStatus = code;
+                if (code == 400 || code == 401 || code == 403) {
+                    throw new IllegalStateException("Gemini API key was rejected (" + code + "). Check GEMINI_API_KEY on server.");
+                }
+                // On 503 (overloaded), 429 (busy), or 404 (deprecated model), fall through to backup model
+                if (code != 503 && code != 429 && code != 404) {
+                    throw new IllegalStateException("Gemini API error (" + code + ").");
+                }
+            } catch (Exception e) {
+                if (i == candidates.size() - 1) {
+                    throw new IllegalStateException("Failed to call or parse Gemini response.");
+                }
             }
-            if (code == 400 || code == 403) {
-                throw new IllegalStateException("Gemini API key was rejected (" + code + "). Check GEMINI_API_KEY on server.");
-            }
-            throw new IllegalStateException("Gemini API error (" + code + ").");
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to call or parse Gemini response.");
         }
+        if (lastStatus == 429) {
+            throw new RateLimitExceededException("Gemini free-tier quota temporarily busy (429). Retry shortly.");
+        }
+        throw new IllegalStateException("Gemini servers are temporarily busy (" + lastStatus + "). Please retry in a few seconds.");
+    }
+
+    private Map<String, Object> prepareBodyForModel(Map<String, Object> baseBody, String model) {
+        if (!model.startsWith("gemini-4-")) return baseBody;
+        java.util.HashMap<String, Object> copy = new java.util.HashMap<>(baseBody);
+        Object existingCfg = copy.get("generationConfig");
+        java.util.HashMap<String, Object> genCfg = existingCfg instanceof Map<?, ?> m
+                ? new java.util.HashMap<>((Map<String, Object>) m)
+                : new java.util.HashMap<>();
+        // LOW thinking cuts latency dramatically for interactive fitness coaching & JSON extraction
+        genCfg.put("thinkingConfig", Map.of("thinkingLevel", "LOW"));
+        copy.put("generationConfig", genCfg);
+        return copy;
+    }
+
+    private String invokeSingle(String model, Map<String, Object> body) throws Exception {
+        String uri = props.baseUrl() + "/models/" + model + ":generateContent";
+        String json = restClient.post()
+                .uri(uri)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("x-goog-api-key", props.apiKey())
+                .body(body)
+                .retrieve()
+                .body(String.class);
+        JsonNode root = mapper.readTree(json);
+        return root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("");
     }
 
     private List<FoodItemEstimate> parseItemsJson(String raw) {

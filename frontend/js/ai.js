@@ -5,7 +5,7 @@
  */
 
 const VT_AI = {
-  DEFAULT_MODEL: "gemini-4-hydrogen",
+  DEFAULT_MODEL: "gemini-3.5-flash-lite",
 
   getModel(state) {
     const raw = (state.aiConfig?.model || this.DEFAULT_MODEL).trim() || this.DEFAULT_MODEL;
@@ -40,8 +40,9 @@ Schema (omit workouts or meals if unchanged):
 
   friendlyError(status, detail) {
     if (status === 400 || status === 401 || status === 403) return "Invalid, revoked, or restricted Gemini API key. Generate a fresh key at aistudio.google.com/apikey.";
-    if (status === 404) return "Selected Gemini model wasn't found. Try gemini-4-hydrogen or gemini-3.5-flash-lite.";
+    if (status === 404) return "Selected Gemini model wasn't found. Try gemini-3.5-flash-lite or gemini-4-hydrogen.";
     if (status === 429) return "Free-tier rate limit hit (429). Wait ~30 seconds and try again.";
+    if (status === 503) return "Google's AI server is momentarily overloaded (503). Tap send again in a few seconds!";
     return detail || `Request failed (${status}).`;
   },
 
@@ -202,29 +203,41 @@ Schema (omit workouts or meals if unchanged):
       }
     }
 
-    // 2. Direct BYO Free Google AI Studio Gemini Key
+    // 2. Direct BYO Free Google AI Studio Gemini Key (with automatic 503/429 fallback)
     if (cfg.geminiKey) {
-      const model = this.getModel(state);
-      try {
-        const contents = messages.slice(-12).map(m => ({ role: m.role === "ai" ? "model" : "user", parts: [{ text: m.text }] }));
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.geminiKey },
-          body: JSON.stringify({ system_instruction: { parts: [{ text: sys }] }, contents })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-          if (raw) {
-            const parsed = this.extractPlanBlock(raw, state);
-            return { text: parsed.cleanText, planUpdate: parsed.planUpdate, source: model };
+      const primary = this.getModel(state);
+      const secondary = primary === "gemini-3.5-flash-lite" ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
+      const candidates = [primary, secondary];
+      const contents = messages.slice(-12).map(m => ({ role: m.role === "ai" ? "model" : "user", parts: [{ text: m.text }] }));
+      let lastErr = null;
+      for (const model of candidates) {
+        try {
+          const payload = { system_instruction: { parts: [{ text: sys }] }, contents };
+          if (model.startsWith("gemini-4-")) payload.generationConfig = { thinkingConfig: { thinkingLevel: "LOW" } };
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.geminiKey },
+            body: JSON.stringify(payload)
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            if (raw) {
+              const parsed = this.extractPlanBlock(raw, state);
+              return { text: parsed.cleanText, planUpdate: parsed.planUpdate, source: model };
+            }
+          } else {
+            const errBody = await res.json().catch(() => ({}));
+            lastErr = { status: res.status, message: errBody?.error?.message };
+            if (![503, 429, 404].includes(res.status)) break;
           }
-        } else {
-          const errBody = await res.json().catch(() => ({}));
-          return { text: `⚠️ ${this.friendlyError(res.status, errBody?.error?.message)}`, source: "Gemini Error", isError: true };
+        } catch (e) {
+          lastErr = { status: 0, message: "Network issue reaching Gemini API. Check your connection and try again." };
         }
-      } catch (e) {
-        return { text: `⚠️ Network issue reaching Gemini API. Check your connection and try again.`, source: "Network Error", isError: true };
+      }
+      if (lastErr) {
+        const msg = lastErr.status ? this.friendlyError(lastErr.status, lastErr.message) : lastErr.message;
+        return { text: `⚠️ ${msg}`, source: "Gemini Error", isError: true };
       }
     }
 

@@ -71,8 +71,12 @@ const VT_SHEETS = {
 
   _accessToken: null,
   _tokenExpiry: 0,
-  SCOPE: "https://www.googleapis.com/auth/drive.file",
+  SCOPE: "openid profile email https://www.googleapis.com/auth/drive.file",
   TAB_NAMES: ["Profile", "MealPlan", "WorkoutPlan", "DailyLog", "SetLogs", "Measurements", "AIHistory"],
+
+  getEffectiveClientId(state) {
+    return (state?.sheets?.oauthClientId || window.VT_CONFIG?.googleClientId || "").trim();
+  },
 
   loadGoogleGIS() {
     if (window.google?.accounts?.oauth2) return Promise.resolve(window.google.accounts.oauth2);
@@ -105,8 +109,30 @@ const VT_SHEETS = {
           resolve(this._accessToken);
         }
       });
-      client.requestAccessToken({ prompt: this._accessToken ? "" : "consent" });
+      client.requestAccessToken({ prompt: this._accessToken ? "" : "select_account" });
     });
+  },
+
+  async signInWithGoogle(state) {
+    const clientId = this.getEffectiveClientId(state);
+    if (!clientId) {
+      throw new Error("NO_CLIENT_ID");
+    }
+    const token = await this.requestAccessToken(clientId);
+    const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error("Signed in, but couldn't read Google profile info.");
+    const info = await res.json();
+    return {
+      user: {
+        name: info.given_name || info.name || "",
+        fullName: info.name || "",
+        email: info.email || "",
+        picture: info.picture || ""
+      },
+      token
+    };
   },
 
   clearToken() {
@@ -124,7 +150,7 @@ const VT_SHEETS = {
   },
 
   async syncDirectBrowserOAuth(state) {
-    const clientId = (state.sheets?.oauthClientId || "").trim();
+    const clientId = this.getEffectiveClientId(state);
     if (!clientId) {
       throw new Error("Paste your free Google OAuth Client ID first (see Setup guide below) — or use Export Excel (.xlsx) offline.");
     }
@@ -193,7 +219,7 @@ const VT_SHEETS = {
 
   async syncToGoogleSheets(state) {
     // 1. Prefer direct browser OAuth (zero backend needed, least-privilege drive.file scope)
-    if ((state.sheets?.oauthClientId || "").trim()) {
+    if (this.getEffectiveClientId(state)) {
       return this.syncDirectBrowserOAuth(state);
     }
     // 2. Fallback: companion Spring Boot API if configured with a JWT token

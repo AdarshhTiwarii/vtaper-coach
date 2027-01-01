@@ -1,8 +1,9 @@
-const CACHE_NAME = "vtaper-v3-shell-9";
+const CACHE_NAME = "vtaper-v3-shell-10";
 const SHELL_ASSETS = [
   "./",
   "index.html",
   "styles.css",
+  "js/config.js",
   "js/data.js",
   "js/ai.js",
   "js/sheets.js",

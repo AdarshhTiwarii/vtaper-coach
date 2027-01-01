@@ -598,6 +598,23 @@ textarea { resize: vertical; line-height: 1.45; }
 .step-dots { display: flex; justify-content: center; gap: 6px; margin-top: 14px; }
 .step-dot { width: 24px; height: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.28); transition: width 0.3s var(--spring); }
 .step-dot.active { width: 34px; background: var(--ring-fill); }
+.welcome-perks { display: grid; gap: 8px; margin: 14px 0 18px; }
+.welcome-perk { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg-subtle); font-size: 13px; color: var(--ink-2); }
+.welcome-perk span { font-size: 17px; flex: none; }
+.google-btn {
+  width: 100%; min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  border-radius: 12px; border: 1.5px solid var(--line); background: #fff; color: #1f2937;
+  font-weight: 700; font-size: 14.5px; box-shadow: 0 2px 8px rgba(0,0,0,.06); cursor: pointer;
+}
+.google-btn:hover { background: #f8fafc; transform: translateY(-1px); }
+.acct-pill {
+  display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 12px;
+  background: var(--acc-soft); border: 1px solid var(--line); margin: 8px 0;
+}
+.acct-pill img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; flex: none; }
+.acct-pill strong { display: block; font-size: 13px; line-height: 1.2; }
+.acct-pill small { display: block; font-size: 11px; color: var(--mute); }
+.grind-box { background: var(--bg-subtle); border-radius: 14px; padding: 12px; display: grid; gap: 10px; }
 .step-dot.done { background: rgba(126, 242, 201, 0.65); }
 
 /* Progress & V-Taper Gauge */

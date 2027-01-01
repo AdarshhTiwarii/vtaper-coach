@@ -29,8 +29,11 @@ let activeDay = isoDate();
 let progressRange = 30;
 let selectedLiftId = null;
 let editingProfile = false;
-let onboardStep = 1;
+let onboardStep = 0;
 let draftProfile = null;
+let grindAnswers = { duration: "35-45 min", pain: "None", sleep: "6-7 hrs", note: "" };
+let grindPlanPreview = null;
+let grindBusy = false;
 let activeWorkoutOpen = false;
 let awTimer = null, awElapsed = 0;
 let restTimer = null, restRem = 0, restTot = 90, wakeLock = null;
@@ -202,7 +205,7 @@ function positionNavPill() {
 function renderOnboarding() {
   if (!draftProfile) {
     draftProfile = {
-      name: S.profile?.name || "", age: S.profile?.age || 24, sex: S.profile?.sex || "Male",
+      name: S.profile?.name || S.googleUser?.name || "", age: S.profile?.age || 24, sex: S.profile?.sex || "Male",
       cm: S.profile?.cm || 175, kg: S.profile?.kg || 75, tw: S.profile?.tw || 70,
       goals: [...(S.profile?.goals || ["vtaper", "fatloss"])],
       equipment: [...(S.profile?.equipment || ["bands"])],
@@ -216,10 +219,41 @@ function renderOnboarding() {
   const chipMulti = (field, list) => `<div class="chip-grid">${list.map(it =>
     `<button type="button" class="select-chip ${(p[field] || []).includes(it.id) ? "selected" : ""}" data-action="toggle-multi" data-field="${field}" data-val="${it.id}">${it.icon ? `<span>${it.icon}</span>` : ""}${esc(it.label)}</button>`
   ).join("")}</div>`;
+  const chipSingle = (field, cur, opts) => `<div class="chip-grid">${opts.map(v =>
+    `<button type="button" class="select-chip ${cur === v ? "selected" : ""}" data-action="grind-pick" data-field="${field}" data-val="${esc(v)}">${esc(v)}</button>`
+  ).join("")}</div>`;
+
+  // Step 0: Real-world Welcome + Google Sign-In Screen (skippable, mandatory Grind Q&A follows)
+  if (!isEdit && onboardStep === 0) {
+    const gSvg = `<svg viewBox="0 0 24 24" width="18" height="18"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.4H12v4.6h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.6l4 3.1c1-2.9 3.6-4.9 6.8-4.9z"/></svg>`;
+    const hasClientId = !!VT_SHEETS.getEffectiveClientId(S);
+    return `<div class="view-enter">
+      <div class="onboard-hero">
+        <img src="assets/logo.webp" alt="V-Taper Logo">
+        <h1>V-Taper Coach</h1>
+        <p>Your free AI physique, workout &amp; Indian nutrition companion.</p>
+      </div>
+      <section class="card">
+        <h2 style="text-align:center;margin-bottom:4px">Sign in to save your progress</h2>
+        <p style="text-align:center;font-size:13px;color:var(--mute);margin:0">Your data is backed up as a 7-tab Sheet (Excel-compatible) right inside your own Google Drive.</p>
+        <div class="welcome-perks">
+          <div class="welcome-perk"><span>☁️</span><div><strong>Cloud backup on your Google Drive</strong><br><small>Private <code>drive.file</code> scope — we never see other files.</small></div></div>
+          <div class="welcome-perk"><span>✦</span><div><strong>Quick AI Grind Q&amp;A before launch</strong><br><small>Custom calories, split &amp; Indian meals built for your life.</small></div></div>
+          <div class="welcome-perk"><span>📱</span><div><strong>100% free &amp; works offline</strong><br><small>No subscriptions, no ads, instant Excel export.</small></div></div>
+        </div>
+        <button type="button" class="google-btn" data-action="google-signin">${gSvg} Continue with Google</button>
+        ${!hasClientId ? `<details style="margin-top:8px;font-size:12px;color:var(--mute)"><summary style="cursor:pointer">Admin: enable Google Login (free 1-time setup)</summary><div class="field" style="margin:8px 0 0"><input id="obClientId" type="text" placeholder="Paste Google OAuth Web Client ID" value="${esc(S.sheets?.oauthClientId || "")}"><button type="button" class="btn-soft btn-sm" style="margin-top:6px" data-action="save-ob-client-id">Save &amp; enable</button></div></details>` : ""}
+        <div id="obAuthStatus" style="margin-top:8px"></div>
+        <button type="button" class="btn-soft btn-block" style="margin-top:10px" data-action="ob-skip-login">Skip login &amp; start Grind Q&amp;A →</button>
+        <button type="button" class="btn-ghost btn-block" style="margin-top:6px" data-action="load-demo">Explore with demo data</button>
+      </section>
+    </div>`;
+  }
 
   let body = "";
   if (onboardStep === 1) {
     body = `
+      ${S.googleUser ? `<div class="acct-pill">${S.googleUser.picture ? `<img src="${esc(S.googleUser.picture)}" alt="">` : ""}<div><strong>Signed in as ${esc(S.googleUser.fullName || S.googleUser.name)}</strong><small>${esc(S.googleUser.email)} · Drive Sheet sync ready</small></div></div>` : ""}
       <div class="field"><label class="field-label" for="obName">Your name</label><input id="obName" type="text" placeholder="e.g., Arjun, Priya, Alex" value="${esc(p.name)}" data-ob="name"></div>
       <div class="two-col">
         <div class="field"><label class="field-label">Sex</label><select data-ob="sex"><option ${p.sex === "Male" ? "selected" : ""}>Male</option><option ${p.sex === "Female" ? "selected" : ""}>Female</option></select></div>
@@ -239,7 +273,7 @@ function renderOnboarding() {
       <div class="field"><span class="field-label">Pick your AI Coach personality</span>
         <div class="eat-list">${VT_COACH_STYLES.map(c => `<button type="button" class="theme-card ${p.coachStyle === c.id ? "active" : ""}" data-action="pick-ob-coach" data-val="${c.id}"><span style="font-size:20px">${c.icon}</span><div><strong>${esc(c.name)}</strong><small>${esc(c.sub)}</small></div></button>`).join("")}</div>
       </div>`;
-  } else {
+  } else if (onboardStep === 3) {
     const t = calculateTargets({ ...p, age: +p.age || 24, cm: +p.cm || 175, kg: +p.kg || 75, days: +p.days || 5 });
     body = `
       <div class="two-col">
@@ -250,24 +284,50 @@ function renderOnboarding() {
       <div class="field"><span class="field-label">Choose your theme (change anytime)</span>
         <div class="theme-grid">${VT_THEMES.map(th => `<button type="button" class="theme-card ${S.theme === th.id ? "active" : ""}" data-action="set-theme" data-theme="${th.id}"><span class="theme-swatch" style="background:${th.swatch}"></span><div><strong>${th.name}</strong><small>${th.sub}</small></div></button>`).join("")}</div>
       </div>
-      <div class="banner banner-success" style="margin:10px 0 0"><strong>Ready:</strong> ${t.k} kcal · ${t.p} g protein · ${t.c} g carbs · ${t.f} g fat</div>`;
+      <div class="banner banner-info" style="margin:10px 0 0"><strong>Baseline:</strong> ${t.k} kcal · ${t.p} g protein — next, one quick Grind Q&amp;A tunes it to your schedule!</div>`;
+  } else {
+    // Step 4: Mandatory Quick Grind Q&A before entering main screen
+    const prev = grindPlanPreview;
+    body = `
+      <div class="grind-box">
+        <div>
+          <h2 style="margin:0 0 2px">✦ Quick Grind Q&amp;A</h2>
+          <small style="color:var(--mute)">Tell your coach about your real schedule so your plan actually fits your day.</small>
+        </div>
+        <div class="field" style="margin:0"><span class="field-label">1. How long can you work out per session?</span>${chipSingle("duration", grindAnswers.duration, ["25-35 min", "35-45 min", "45-60 min", "Flexible"])}</div>
+        <div class="field" style="margin:0"><span class="field-label">2. Any joint pain or injuries?</span>${chipSingle("pain", grindAnswers.pain, ["None", "Knee", "Shoulder", "Wrist / Back"])}</div>
+        <div class="field" style="margin:0"><span class="field-label">3. Average sleep per night?</span>${chipSingle("sleep", grindAnswers.sleep, ["<6 hrs", "6-7 hrs", "7-8+ hrs"])}</div>
+        <div class="field" style="margin:0">
+          <label class="field-label">4. Anything else? (shifts, food dislikes, favorites)</label>
+          <div class="row" style="margin:0">
+            <button type="button" class="icon-btn" data-action="grind-voice" title="Speak">🎤</button>
+            <input id="grindNote" type="text" data-grind-note="1" placeholder="e.g., busy office shifts, love paneer, skip soya" value="${esc(grindAnswers.note || "")}" style="flex:1">
+          </div>
+        </div>
+        <button type="button" class="btn-soft btn-block" data-action="grind-build" ${grindBusy ? "disabled" : ""}>${grindBusy ? "Coach is building your plan…" : (prev ? "↻ Rebuild plan with updates" : "✦ Build My Custom Plan")}</button>
+      </div>
+      ${prev ? `<div class="banner banner-success" style="margin:12px 0 0;display:grid;gap:4px">
+        <strong>Plan Ready (${esc(prev.source)}):</strong>
+        <div class="tnum">${prev.plan.targets.k} kcal · P ${prev.plan.targets.p}g · C ${prev.plan.targets.c}g · F ${prev.plan.targets.f}g</div>
+        <small>${Object.keys(prev.plan.workouts).length}-day split · ${prev.plan.meals.length} ${esc(prev.region || p.region)} meals${prev.note ? " · " + esc(prev.note) : ""}</small>
+      </div>` : `<div id="grindStatus" style="margin-top:8px"></div>`}`;
   }
 
   return `<div class="view-enter">
     <div class="onboard-hero">
       <img src="assets/logo.webp" alt="V-Taper Logo">
-      <h1>${isEdit ? "Update your setup" : "Welcome to V-Taper"}</h1>
-      <p>100% free forever · Themes, AI Coach, Food Lens &amp; Google Sheets sync.</p>
-      <div class="step-dots">${[1, 2, 3].map(i => `<span class="step-dot ${i === onboardStep ? "active" : i < onboardStep ? "done" : ""}"></span>`).join("")}</div>
+      <h1>${isEdit ? "Update your setup" : (onboardStep === 4 ? "Almost in!" : "Personalize V-Taper")}</h1>
+      <p>${onboardStep === 4 ? "Final step: tailor your workout &amp; meals to your real routine." : "100% free forever · Themes, AI Coach, Food Lens &amp; Google Sheets sync."}</p>
+      <div class="step-dots">${[1, 2, 3, 4].map(i => `<span class="step-dot ${i === onboardStep ? "active" : i < onboardStep ? "done" : ""}"></span>`).join("")}</div>
     </div>
     <section class="card">
       ${body}
       <div class="row" style="margin-top:16px">
-        ${onboardStep > 1 ? `<button data-action="ob-prev">← Back</button>` : (isEdit ? `<button data-action="ob-cancel">Cancel</button>` : `<button class="btn-soft" data-action="load-demo">Try demo data</button>`)}
+        ${onboardStep > 1 ? `<button type="button" data-action="ob-prev">← Back</button>` : (isEdit ? `<button type="button" data-action="ob-cancel">Cancel</button>` : `<button type="button" data-action="ob-prev">← Back</button>`)}
         <span style="flex:1"></span>
-        ${onboardStep < 3 ? `<button class="btn-primary" data-action="ob-next">Next →</button>` : `<button class="btn-primary" data-action="ob-finish">${isEdit ? "Save & rebuild" : "Launch V-Taper"}</button>`}
+        ${onboardStep < 4 ? `<button type="button" class="btn-primary" data-action="ob-next">Next →</button>` : `<button type="button" class="btn-primary" data-action="ob-finish" ${grindBusy ? "disabled" : ""}>${isEdit ? "Save & rebuild" : "Enter V-Taper →"}</button>`}
       </div>
-      ${isEdit && onboardStep === 3 ? `<button class="btn-ghost btn-block" style="margin-top:6px" data-action="ob-save-only">Save profile only (keep current plan)</button>` : ""}
+      ${isEdit && onboardStep === 4 ? `<button type="button" class="btn-ghost btn-block" style="margin-top:6px" data-action="ob-save-only">Save profile only (keep current plan)</button>` : ""}
     </section>
   </div>`;
 }
@@ -665,10 +725,10 @@ function renderMeTab() {
         </div>
         <div class="eat-list" style="margin:8px 0">${VT_COACH_STYLES.map(c => `<button class="theme-card ${P.coachStyle === c.id ? "active" : ""}" data-action="set-coach-style" data-val="${c.id}"><span style="font-size:19px">${c.icon}</span><div><strong>${esc(c.name)}</strong><small>${esc(c.sub)}</small></div></button>`).join("")}</div>
         <div class="two-col">
-          <div class="field" style="margin:0"><label class="field-label">Gemini Model</label><select id="cfgModel"><option value="gemini-4-hydrogen" ${VT_AI.getModel(S) === "gemini-4-hydrogen" ? "selected" : ""}>gemini-4-hydrogen (Best · Free)</option><option value="gemini-3.5-flash-lite" ${VT_AI.getModel(S) === "gemini-3.5-flash-lite" ? "selected" : ""}>gemini-3.5-flash-lite (Fast · Free)</option></select></div>
+          <div class="field" style="margin:0"><label class="field-label">Gemini Model</label><select id="cfgModel"><option value="gemini-3.5-flash-lite" ${VT_AI.getModel(S) === "gemini-3.5-flash-lite" ? "selected" : ""}>gemini-3.5-flash-lite (Fast · Free)</option><option value="gemini-4-hydrogen" ${VT_AI.getModel(S) === "gemini-4-hydrogen" ? "selected" : ""}>gemini-4-hydrogen (Smart · Free)</option></select></div>
           <div class="field" style="margin:0"><label class="field-label">Spring Boot URL (optional)</label><input id="cfgBackend" type="url" placeholder="https://api.example.com" value="${esc(cfg.backendUrl || "")}"></div>
         </div>
-        <div class="field"><label class="field-label">Free Google AI Studio Key (browser-only) · <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get free key ↗</a></label><input id="cfgGemini" type="password" placeholder="AIza… (never uploaded to GitHub or any server)" value="${esc(cfg.geminiKey || "")}"><span class="field-hint">Stored only in this browser's IndexedDB. Leave blank if using your Spring Boot backend.</span></div>
+        <div class="field"><label class="field-label">Free Google AI Studio Key (browser-only) · <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get free key ↗</a></label><input id="cfgGemini" type="password" placeholder="AQ.… or AIza… (never uploaded to GitHub or any server)" value="${esc(cfg.geminiKey || "")}"><span class="field-hint">Stored only in this browser's IndexedDB. Leave blank if using your Spring Boot backend.</span></div>
         <div class="row row-wrap" style="margin:0"><button class="btn-primary btn-sm" data-action="save-ai-cfg">Save AI config</button><button class="btn-soft btn-sm" data-action="test-ai">Test connection</button><button class="btn-sm" data-action="open-coach">Open AI Coach</button></div>
         <div id="aiTestStatus" style="margin-top:8px"></div>
       </section>
@@ -690,14 +750,32 @@ function renderMeTab() {
       </section>
 
       <section class="card">
-        <h2>Google Sheets Sync &amp; Excel (Free)</h2>
+        <div class="card-head">
+          <h2>Google Sheets Sync &amp; Excel</h2>
+          <span class="badge ${sh.connected ? "badge-acc" : ""}">${sh.connected ? "Synced ✓" : "Free OAuth / .xlsx"}</span>
+        </div>
+        ${S.googleUser ? `<div class="acct-pill">${S.googleUser.picture ? `<img src="${esc(S.googleUser.picture)}" alt="">` : ""}<div style="flex:1"><strong>${esc(S.googleUser.fullName || S.googleUser.name)}</strong><small>${esc(S.googleUser.email)}</small></div><button class="btn-sm" data-action="google-signout">Sign out</button></div>` : ""}
         <small>7-tab schema: <code>Profile · MealPlan · WorkoutPlan · DailyLog · SetLogs · Measurements · AIHistory</code></small>
+        <div class="field" style="margin-top:8px">
+          <label class="field-label">Google OAuth Client ID (optional, free · <code>drive.file</code> scope)</label>
+          <input id="cfgOauthClient" type="text" placeholder="123456789-abc….apps.googleusercontent.com" value="${esc(sh.oauthClientId || window.VT_CONFIG?.googleClientId || "")}">
+          <span class="field-hint">Only accesses the tracker Sheet V-Taper creates — never reads your other Drive files.</span>
+        </div>
         <div class="row row-wrap" style="margin-top:8px">
-          <button class="btn-primary btn-sm" data-action="sync-sheets">Sync Google Sheet</button>
+          <button class="btn-primary btn-sm" data-action="sync-sheets">${S.googleUser ? "Sync Now" : "Sign in & Sync Sheet"}</button>
+          <button class="btn-soft btn-sm" data-action="save-sheets-cfg">Save Client ID</button>
           <button class="btn-soft btn-sm" data-action="export-xlsx">Export Excel (.xlsx)</button>
           ${sh.sheetUrl ? `<a href="${esc(sh.sheetUrl)}" target="_blank" rel="noopener"><button class="btn-sm">Open Sheet ↗</button></a>` : ""}
         </div>
-        ${sh.lastSync ? `<small style="display:block;margin-top:6px">Last synced: ${new Date(sh.lastSync).toLocaleString()}</small>` : ""}
+        <div id="sheetsStatus" style="margin-top:6px">${sh.lastSync ? `<small>Last synced: ${new Date(sh.lastSync).toLocaleString()}</small>` : ""}</div>
+        <details style="margin-top:8px;font-size:12px;color:var(--mute)">
+          <summary style="cursor:pointer;font-weight:600">3-step free setup (no billing)</summary>
+          <ol style="margin:6px 0 0 18px;padding:0;display:grid;gap:4px">
+            <li>Open <a href="https://console.cloud.google.com/apis/library/sheets.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a>, create a project &amp; enable <b>Google Sheets API</b>.</li>
+            <li>In <b>APIs &amp; Services → Credentials</b>, create an <b>OAuth Client ID → Web application</b> and add <code>${esc(location.origin)}</code> under <i>Authorized JavaScript origins</i>.</li>
+            <li>Add your Gmail as a <i>Test user</i> in <b>OAuth consent screen</b>, paste the Client ID above (or in <code>js/config.js</code> for everyone), and click <b>Sync</b>.</li>
+          </ol>
+        </details>
       </section>
 
       <section class="card">
@@ -799,20 +877,38 @@ function openFormGuide(exId, label) {
 
 function renderChatBubbles(msgs) {
   return msgs.map((m, idx) => {
-    const applyBtn = m.planUpdate
-      ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line)"><small class="tnum" style="display:block;margin-bottom:6px"><b>Suggested Targets:</b> ${m.planUpdate.k} kcal · P ${m.planUpdate.p}g · C ${m.planUpdate.c}g · F ${m.planUpdate.f}g</small><button class="btn-primary btn-sm" data-action="apply-ai-plan" data-idx="${idx}">Apply Targets to App ✓</button></div>`
-      : "";
+    let applyBtn = "";
+    const u = m.planUpdate;
+    if (u) {
+      const t = u.targets || (u.k ? u : null);
+      const wDays = u.workouts ? Object.values(u.workouts) : [];
+      const hasExtra = wDays.length > 0 || (u.meals && u.meals.length > 0) || !!u.region;
+      const lines = [];
+      if (t) lines.push(`<div class="tnum"><b>Targets:</b> ${t.k} kcal · P ${t.p}g · C ${t.c}g · F ${t.f}g · Fib ${t.fib || 28}g</div>`);
+      if (wDays.length) lines.push(`<div><b>Workout split (${wDays.length} days):</b> ${wDays.map(w => `${esc(w.title)} (${w.items.length})`).join(" · ")}</div>`);
+      if (u.meals?.length) lines.push(`<div><b>Meals (${u.meals.length}):</b> ${u.meals.map(ml => esc(ml.name)).join(" · ")}</div>`);
+      else if (u.region) lines.push(`<div><b>Meal style:</b> ${esc(u.region)} preset (scaled to new kcal)</div>`);
+      if (u.note) lines.push(`<div style="opacity:.75">${esc(u.note)}</div>`);
+      applyBtn = `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);display:grid;gap:6px;font-size:12px">
+        <div style="font-weight:700;color:var(--acc)">✦ Proposed Plan Update</div>
+        ${lines.join("")}
+        <div class="row row-wrap" style="margin:2px 0 0;gap:6px">
+          <button class="btn-primary btn-sm" data-action="apply-ai-plan" data-idx="${idx}" data-scope="full">${hasExtra ? "Apply Full Plan ✓" : "Apply Targets ✓"}</button>
+          ${hasExtra && t ? `<button class="btn-soft btn-sm" data-action="apply-ai-plan" data-idx="${idx}" data-scope="targets">Targets only</button>` : ""}
+        </div>
+      </div>`;
+    }
     const srcTag = m.role === "ai" && m.source ? `<small style="display:block;margin-top:4px;font-size:10px;opacity:.65">${esc(m.source)}</small>` : "";
     return `<div class="chat-bubble ${m.role}">${esc(m.text)}${applyBtn}${srcTag}</div>`;
   }).join("");
 }
 function openCoachModal() {
-  const msgs = S.aiHistory?.length ? S.aiHistory : [{ role: "ai", text: `Hi ${S.profile?.name || "there"}! Tell me your schedule, dislikes, or injuries—or tap "Grill me" to build custom targets!`, source: VT_AI.getMode(S).label }];
+  const msgs = S.aiHistory?.length ? S.aiHistory : [{ role: "ai", text: `Hi ${S.profile?.name || "there"}! Tell me your schedule, dislikes, or injuries—or tap "Grill me" to build a complete custom workout + meal plan!`, source: VT_AI.getMode(S).label }];
   openModal(`
     <div class="modal-head"><div><h2>✦ AI Coach</h2><span class="card-head-sub">${esc((VT_COACH_STYLES.find(c => c.id === S.profile?.coachStyle) || VT_COACH_STYLES[0]).name)} · ${esc(VT_AI.getMode(S).label)}</span></div><button class="icon-btn icon-btn-sm" data-action="close-modal">✕</button></div>
     <div class="chat-log" id="chatLog">${renderChatBubbles(msgs)}</div>
     <div class="chip-grid" style="margin-bottom:8px">
-      <button class="chip-btn" data-action="coach-chip" data-text="Grill me with 3 quick questions to personalize my V-Taper targets">Grill me</button>
+      <button class="chip-btn" data-action="coach-chip" data-text="Grill me in 2 short rounds so you can build my full custom V-Taper plan (targets, workout split, and meals)">Grill me</button>
       <button class="chip-btn" data-action="coach-chip" data-text="What should I eat for a high-protein dinner tonight?">Dinner idea</button>
       <button class="chip-btn" data-action="coach-chip" data-text="My weight stalled for 2 weeks, what should I change?">Weight stalled</button>
     </div>
@@ -1050,31 +1146,110 @@ document.addEventListener("click", async e => {
     VT_UI.confetti(65); VT_UI.playChime(); draw(); toast("Workout crushed! 🔥"); return;
   }
 
-  // Onboarding
+  // Onboarding + Google Login + Quick Grind Q&A
+  if (act === "save-ob-client-id") {
+    const cid = $("#obClientId")?.value.trim() || "";
+    S.sheets = { ...(S.sheets || {}), oauthClientId: cid };
+    saveDB(); draw(); toast(cid ? "Google Login enabled! Tap Continue with Google." : "Enter a valid Client ID."); return;
+  }
+  if (act === "google-signin") {
+    const st = $("#obAuthStatus");
+    if (st) st.innerHTML = `<div class="banner banner-info" style="margin:0">Opening Google Sign-In…</div>`;
+    try {
+      const { user } = await VT_SHEETS.signInWithGoogle(S);
+      S.googleUser = user;
+      if (draftProfile && !draftProfile.name && user.name) draftProfile.name = user.name;
+      onboardStep = 1;
+      saveDB(); draw();
+      toast(`Signed in as ${user.name || user.email} ✓`);
+    } catch (err) {
+      if (err.message === "NO_CLIENT_ID") {
+        if (st) st.innerHTML = `<div class="banner banner-warn" style="margin:0">Google Login needs a free Web OAuth Client ID (expand <b>Admin: enable Google Login</b> above), or tap <b>Skip login</b> below to start right away!</div>`;
+      } else {
+        if (st) st.innerHTML = `<div class="banner banner-warn" style="margin:0">${esc(err.message)}</div>`;
+      }
+    }
+    return;
+  }
+  if (act === "google-signout") {
+    VT_SHEETS.clearToken();
+    S.googleUser = null;
+    saveDB(); draw(); toast("Signed out of Google."); return;
+  }
+  if (act === "ob-skip-login") { onboardStep = 1; draw(); window.scrollTo({ top: 0 }); return; }
+  if (act === "grind-pick") { grindAnswers[btn.dataset.field] = btn.dataset.val; grindPlanPreview = null; draw(); return; }
+  if (act === "grind-voice") { VT_AI.startVoice(t => { grindAnswers.note = t; if ($("#grindNote")) $("#grindNote").value = t; toast(`Heard: "${t}"`); }, toast); return; }
+  if (act === "grind-build") {
+    if (grindBusy) return;
+    const P = { ...draftProfile, age: +draftProfile.age || 24, cm: +draftProfile.cm || 175, kg: +draftProfile.kg || 75, tw: +draftProfile.tw || 70, days: +draftProfile.days || 5 };
+    const basePlan = generatePlan(P);
+    const hasAI = !!(S.aiConfig?.backendUrl || S.aiConfig?.geminiKey);
+    grindBusy = true; draw();
+    let finalPlan = basePlan, source = "Smart Plan", note = `${grindAnswers.duration} · Pain: ${grindAnswers.pain}`;
+    if (hasAI) {
+      try {
+        const prompt = `Build my complete V-Taper plan right now based on my profile and these Grind Q&A answers: workout duration=${grindAnswers.duration}, joint pain/injuries=${grindAnswers.pain}, sleep=${grindAnswers.sleep}, extra notes="${grindAnswers.note || "none"}". Return a concise 2-sentence summary and end with the full <vtaper_plan> JSON block including targets, workouts, and meals.`;
+        const tmpState = { ...S, profile: P, plan: basePlan };
+        const res = await VT_AI.chat([{ role: "user", text: prompt }], tmpState);
+        if (!res.isError && res.planUpdate) {
+          const u = res.planUpdate;
+          const t = u.targets || (u.k ? { k: u.k, p: u.p, c: u.c, f: u.f, fib: u.fib } : null);
+          if (t) finalPlan.targets = t;
+          if (u.region) { P.region = u.region; if (!u.meals) finalPlan.meals = generatePlan({ ...P, region: u.region }).meals; }
+          if (u.meals?.length) finalPlan.meals = u.meals;
+          if (u.workouts && Object.keys(u.workouts).length) finalPlan.workouts = u.workouts;
+          source = res.source || "AI Coach";
+          note = u.note || note;
+        }
+      } catch (_) {}
+    } else {
+      // Smart deterministic adjustments when offline / no API configured
+      if (grindAnswers.pain === "Knee") {
+        Object.values(finalPlan.workouts).forEach(w => w.items = w.items.filter(ex => ex.id !== "lunge"));
+      }
+      if (grindAnswers.duration === "25-35 min") {
+        Object.values(finalPlan.workouts).forEach(w => w.items = w.items.slice(0, 4).map(ex => ({ ...ex, sets: Math.min(3, ex.sets) })));
+      }
+      if (grindAnswers.sleep === "<6 hrs") {
+        note = "Volume trimmed slightly for recovery (<6h sleep)";
+      }
+    }
+    grindPlanPreview = { plan: finalPlan, source, note, region: P.region };
+    grindBusy = false; draw(); toast(`Custom plan ready (${source})! ✓`); return;
+  }
   if (act === "toggle-multi") {
     const f = btn.dataset.field, v = btn.dataset.val;
     let l = [...(draftProfile[f] || [])];
     if (f === "allergies") l = v === "none" ? ["none"] : l.filter(x => x !== "none").includes(v) ? l.filter(x => x !== v) : [...l.filter(x => x !== "none"), v];
     else l = l.includes(v) ? l.filter(x => x !== v) : [...l, v];
     if (!l.length) l = f === "allergies" ? ["none"] : [v];
-    draftProfile[f] = l; draw(); return;
+    draftProfile[f] = l; grindPlanPreview = null; draw(); return;
   }
-  if (act === "ob-next") { onboardStep = Math.min(3, onboardStep + 1); draw(); window.scrollTo({ top: 0 }); return; }
-  if (act === "ob-prev") { onboardStep = Math.max(1, onboardStep - 1); draw(); return; }
-  if (act === "ob-cancel") { editingProfile = false; draftProfile = null; draw(); return; }
+  if (act === "ob-next") { onboardStep = Math.min(4, onboardStep + 1); draw(); window.scrollTo({ top: 0 }); return; }
+  if (act === "ob-prev") { onboardStep = Math.max(editingProfile ? 1 : 0, onboardStep - 1); draw(); return; }
+  if (act === "ob-cancel") { editingProfile = false; draftProfile = null; grindPlanPreview = null; draw(); return; }
   if (act === "ob-finish" || act === "ob-save-only") {
-    const P = { ...draftProfile, age: +draftProfile.age || 24, cm: +draftProfile.cm || 175, kg: +draftProfile.kg || 75, tw: +draftProfile.tw || 70, days: +draftProfile.days || 5 };
+    const P = { ...draftProfile, age: +draftProfile.age || 24, cm: +draftProfile.cm || 175, kg: +draftProfile.kg || 75, tw: +draftProfile.tw || 70, days: +draftProfile.days || 5, grind: { ...grindAnswers } };
     if (S.profile && S.plan) S.prev = { profile: structuredClone(S.profile), plan: structuredClone(S.plan) };
     S.profile = P;
-    if (act === "ob-finish" || !S.plan) S.plan = generatePlan(P);
-    editingProfile = false; draftProfile = null; onboardStep = 1; tab = "Today";
-    saveDB(); draw(); VT_UI.confetti(40); toast(`Welcome${P.name ? ", " + P.name : ""}!`); return;
+    if (act === "ob-finish" || !S.plan) S.plan = grindPlanPreview ? structuredClone(grindPlanPreview.plan) : generatePlan(P);
+    editingProfile = false; draftProfile = null; grindPlanPreview = null; onboardStep = 0; tab = "Today";
+    saveDB(); draw(); VT_UI.confetti(45);
+    toast(`Welcome${P.name ? ", " + P.name : ""}!`);
+    // Auto-backup initial 7-tab Sheet when signed in with Google
+    if (S.googleUser && VT_SHEETS._accessToken) {
+      VT_SHEETS.syncDirectBrowserOAuth(S).then(r => {
+        S.sheets = { ...(S.sheets || {}), connected: true, spreadsheetId: r.spreadsheetId, sheetUrl: r.sheetUrl, lastSync: new Date().toISOString() };
+        saveDB(); toast("Saved your plan to Google Drive Sheet! ☁️");
+      }).catch(() => {});
+    }
+    return;
   }
   if (act === "load-demo") {
-    S = createDemoState(); editingProfile = false; draftProfile = null; activeDay = isoDate(); tab = "Today";
+    S = createDemoState(); editingProfile = false; draftProfile = null; grindPlanPreview = null; activeDay = isoDate(); tab = "Today";
     saveDB(); draw(); VT_UI.confetti(48); toast("Demo data loaded!"); return;
   }
-  if (act === "edit-profile") { editingProfile = true; onboardStep = 1; draftProfile = null; draw(); return; }
+  if (act === "edit-profile") { editingProfile = true; onboardStep = 1; draftProfile = null; grindPlanPreview = null; draw(); return; }
 
   // Food actions
   if (act === "swap-food") { const r = getDayRec(); if (!btn.dataset.food) delete r.swaps[btn.dataset.key]; else r.swaps[btn.dataset.key] = btn.dataset.food; saveDB(); draw(); return; }
@@ -1204,11 +1379,11 @@ document.addEventListener("click", async e => {
 
   // Settings / Sync / Backup
   if (act === "save-ai-cfg") {
-    S.aiConfig = { model: $("#cfgModel")?.value || "gemini-4-hydrogen", backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() };
+    S.aiConfig = { model: $("#cfgModel")?.value || "gemini-3.5-flash-lite", backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() };
     saveDB(); draw(); toast("AI config saved locally!"); return;
   }
   if (act === "test-ai") {
-    S.aiConfig = { model: $("#cfgModel")?.value || "gemini-4-hydrogen", backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() };
+    S.aiConfig = { model: $("#cfgModel")?.value || "gemini-3.5-flash-lite", backendUrl: $("#cfgBackend").value.trim(), geminiKey: $("#cfgGemini").value.trim() };
     saveDB();
     const st = $("#aiTestStatus");
     if (st) st.innerHTML = `<div class="banner banner-info" style="margin:0">Testing connection…</div>`;
@@ -1287,7 +1462,7 @@ document.addEventListener("click", async e => {
     setTimeout(() => URL.revokeObjectURL(url), 1000); toast("JSON backup downloaded!"); return;
   }
   if (act === "reset-all") {
-    if (btn.dataset.sure === "1") { S = { ...S, profile: null, plan: null, days: {}, photos: [], aiHistory: [] }; saveDB(); editingProfile = false; onboardStep = 1; draftProfile = null; draw(); }
+    if (btn.dataset.sure === "1") { VT_SHEETS.clearToken(); S = { ...S, profile: null, plan: null, days: {}, photos: [], aiHistory: [], googleUser: null }; saveDB(); editingProfile = false; onboardStep = 0; draftProfile = null; grindPlanPreview = null; draw(); }
     else { btn.dataset.sure = "1"; btn.textContent = "Tap again to wipe"; }
   }
 });
@@ -1306,6 +1481,7 @@ document.addEventListener("input", e => {
     pendingLensItems[+t.dataset.i][f] = f === "name" ? t.value : (Number(t.value) || 0);
     return;
   }
+  if (t.dataset.grindNote) { grindAnswers.note = t.value; grindPlanPreview = null; return; }
   if (t.dataset.ob && draftProfile) { draftProfile[t.dataset.ob] = t.value; return; }
   if (t.dataset.log) { getDayRec()[t.dataset.log] = t.value; saveDB(); return; }
   if (t.dataset.remMeal) { S.reminders.meals ||= {}; S.reminders.meals[t.dataset.remMeal] = t.value; saveDB(); return; }
@@ -1410,6 +1586,9 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#modal
     db = await openDB();
     const saved = await loadDB();
     if (saved) S = { ...S, ...saved };
+    if (!S.aiConfig?.backendUrl && window.VT_CONFIG?.defaultBackendUrl) {
+      S.aiConfig = { ...(S.aiConfig || {}), backendUrl: window.VT_CONFIG.defaultBackendUrl };
+    }
   } catch (_) {}
   navigator.serviceWorker?.register("sw.js", { updateViaCache: "none" })
     .then(reg => reg.update().catch(() => {}))
